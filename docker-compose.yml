@@ -32,7 +32,7 @@ services:
       - ${RACINES_DATA_DIR}:/data             # état de l'appli : sessions, reglages.json, bascule/ (instantanés bruts)
 
   grampsweb:
-    image: ghcr.io/gramps-project/grampsweb:${GRAMPSWEB_VERSION:-v26.11.0}
+    image: ghcr.io/gramps-project/grampsweb:${GRAMPSWEB_VERSION:-26.11.3}
     container_name: grampsweb
     restart: unless-stopped
     ports:
@@ -61,7 +61,7 @@ services:
       - "com.centurylinklabs.watchtower.enable=false"     # version fixe : la base de Gramps change de forme aux mises à jour
 
   grampsweb_celery:
-    image: ghcr.io/gramps-project/grampsweb:${GRAMPSWEB_VERSION:-v26.11.0}
+    image: ghcr.io/gramps-project/grampsweb:${GRAMPSWEB_VERSION:-26.11.3}
     container_name: grampsweb_celery
     restart: unless-stopped
     command: celery -A gramps_webapi.celery worker --loglevel=INFO --concurrency=1
