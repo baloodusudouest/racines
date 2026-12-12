@@ -1,5 +1,18 @@
 # Journal des versions — Racines
 
+## 0.2.1 — 13/12/2026 — types Gramps envoyés en texte ; écriture ratée retirée
+
+- **Panne vue à la première vraie bascule** (13/12/2026, 00:2x) : Gramps a accepté l'arbre (281 personnes, 51
+  familles, 103 événements, 1 lieu) mais la relecture n'a trouvé personne. Cause : les types étaient envoyés en objet
+  `{"_class", "string"}` sans « value » ; Gramps (GrampsType.set_object_state) garde alors le type par défaut et
+  jette le texte — attribut « treemich », types d'événements et de familles perdus.
+- Les types (attributs, événements, rôles, familles) partent désormais en **texte** (« treemich », « Birth »,
+  « Married ») : Gramps Web les traduit lui-même (types connus → leur numéro, sinon type libre).
+- Le faux Gramps des tests imite cette perte : l'ancienne forme fait échouer 6 tests.
+- `python -m app.bascule annuler-ecriture` : retire de Gramps une écriture de bascule ratée, seulement si tout ce que
+  contient Gramps a une poignée « tm… » (posée par la bascule) ; compte Owner tapé, confirmation « ANNULER ».
+- La relecture affiche le nombre de personnes « hors comparaison » (sans attribut « treemich »).
+
 ## 0.2.0 — 13/12/2026 — sauvegarde de Gramps et répétition de restauration
 
 - `app/sauvegarde.py` : chaque nuit à 02:30 (tâche régulière « sauvegarde-gramps », 24 h) et par

@@ -183,10 +183,11 @@ class FauxGramps:
 
     @staticmethod
     def _aplatir(o):
-        """Le vrai Gramps rend les types en texte (« Birth »), pas en objet."""
+        """Le vrai Gramps rend les types en texte (« Birth »), pas en objet. Comme le vrai (GrampsType.
+        set_object_state), un type envoyé en objet sans « value » perd son texte : il revient vide."""
         if isinstance(o, dict):
-            if set(o) == {"_class", "string"}:
-                return o["string"]
+            if "string" in o and o.get("_class", "").endswith("Type"):
+                return o["string"] if "value" in o else ""
             return {k: FauxGramps._aplatir(v) for k, v in o.items()}
         if isinstance(o, list):
             return [FauxGramps._aplatir(v) for v in o]

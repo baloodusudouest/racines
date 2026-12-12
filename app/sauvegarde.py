@@ -235,6 +235,24 @@ def vider(proprietaire: Gramps, data: Path, pause: float = 2.0) -> None:
     attendre_tache(proprietaire, proprietaire._appel("POST", "/objects/delete/"), pause=pause)
 
 
+def annuler_ecriture(proprietaire: Gramps, pause: float = 2.0) -> dict:
+    """0.2.1 : retire une écriture de bascule ratée. Seulement si TOUT ce que contient Gramps vient de la bascule
+    (poignées « tm… » fixées par Racines) : rien d'autre n'est jamais effacé. Compte propriétaire (Owner)."""
+    sortes = ("people", "families", "events", "places")
+    contenu = {s: proprietaire.liste(s) for s in sortes}
+    etrangers = {s: [o for o in l if not str(o.get("handle", "")).startswith("tm")] for s, l in contenu.items()}
+    if any(etrangers.values()):
+        detail = ", ".join(f"{len(l)} {s}" for s, l in etrangers.items() if l)
+        raise ErreurGramps(f"Gramps contient des objets qui ne viennent pas de la bascule ({detail}) : rien n'est "
+                           "effacé.")
+    if not any(contenu.values()):
+        return {s: 0 for s in sortes}
+    attendre_tache(proprietaire, proprietaire._appel("POST", "/objects/delete/"), pause=pause)
+    if not proprietaire.est_vide():
+        raise ErreurGramps("Gramps n'est pas vide après l'effacement : regarde dans Gramps Web avant de continuer.")
+    return {s: len(l) for s, l in contenu.items()}
+
+
 def restaurer(proprietaire: Gramps, chemin: Path, pause: float = 2.0) -> dict:
     """Importe un fichier .gramps dans un Gramps VIDE, puis compare l'arbre obtenu au fichier."""
     if not proprietaire.est_vide():

@@ -11,6 +11,7 @@ Sauvegarde (0.2.0) :
     … python -m app.bascule verifier-sauvegarde   relit une sauvegarde et la compare à Gramps en ligne
     … python -m app.bascule vider                 vide Gramps (répétition ; compte Owner, confirmation « VIDER »)
     … python -m app.bascule restaurer             importe la sauvegarde dans un Gramps vide, puis compare
+    … python -m app.bascule annuler-ecriture      retire une écriture de bascule ratée (seulement des objets « tm… »)
 
 Les fichiers vont dans <données de Racines>/bascule/ : instantanés bruts de Treemich (jamais modifiés), essai.json
 et rapport.json (lus par l'écran « Bascule »). Rien n'est écrit dans Treemich, à aucune étape.
@@ -107,6 +108,8 @@ def afficher(resultat: dict) -> None:
     for nom, (t, g) in c["comptes"].items():
         print(f"  {nom:32} Treemich {t:>5}   Gramps {g:>5}")
     print(f"  fratries déduites par Gramps (nouvelles pour Sillage) : {c['fratries_deduites']}")
+    if resultat.get("hors_comparaison"):
+        print(f"  personnes de Gramps sans attribut « treemich » (hors comparaison) : {len(resultat['hors_comparaison'])}")
     for titre, cle in (("Écarts", None), ("À vérifier", "a_verifier"), ("Non repris", "non_repris")):
         lignes = c["ecarts"] if cle is None else resultat[cle]
         if lignes:
@@ -124,13 +127,14 @@ def afficher(resultat: dict) -> None:
 def main(arguments: list[str] | None = None) -> int:
     analyse = argparse.ArgumentParser(prog="python -m app.bascule", description="Bascule Treemich → Gramps Web.")
     analyse.add_argument("etape", choices=["instantane", "essai", "ecrire", "comparer",
-                                           "sauvegarder", "verifier-sauvegarde", "vider", "restaurer"])
+                                           "sauvegarder", "verifier-sauvegarde", "vider", "restaurer",
+                                           "annuler-ecriture"])
     analyse.add_argument("--instantane", help="fichier d'instantané (défaut : le plus récent)")
     analyse.add_argument("--fichier", help="sauvegarde .gramps (défaut : la plus récente)")
     args = analyse.parse_args(arguments)
     d = dossier()
     try:
-        if args.etape in ("sauvegarder", "verifier-sauvegarde", "vider", "restaurer"):
+        if args.etape in ("sauvegarder", "verifier-sauvegarde", "vider", "restaurer", "annuler-ecriture"):
             return sauvegardes(args)
         if args.etape == "instantane":
             inst = treemich().instantane()
@@ -193,6 +197,15 @@ def afficher_comparaison(c: dict, titre: str) -> None:
 def sauvegardes(args) -> int:
     from .. import sauvegarde
     data = Path(os.environ.get("RACINES_DATA", "/data"))
+    if args.etape == "annuler-ecriture":
+        p = proprietaire()
+        print("Retirer de Gramps l'arbre écrit par la bascule (rien d'autre). Tape ANNULER pour confirmer : ", end="")
+        if input().strip() != "ANNULER":
+            print("Rien n'a été fait.")
+            return 1
+        n = sauvegarde.annuler_ecriture(p)
+        print(f"Retiré de Gramps : {n}. Gramps est vide : la bascule peut être refaite (« ecrire »).")
+        return 0
     if args.etape == "sauvegarder":
         r = sauvegarde.sauvegarder(gramps(), data)
         print(f"Sauvegarde : {r['fichier']} ({r['taille'] // 1024} Ko), {r['gardes']} gardée(s).")

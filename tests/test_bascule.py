@@ -63,7 +63,7 @@ def test_session_expiree_une_reconnexion():
 def test_familles_selon_les_regles(instantane):
     plan = traduire(instantane)
     f = familles_par_membres(plan)
-    texte = lambda fam: fam["type"]["string"]
+    texte = lambda fam: fam["type"]
     # couple marié avec ses deux enfants
     assert texte(f[(frozenset({"pa", "pb"}), frozenset({"pc", "pd"}))]) == "Married"
     # remariage : une famille par couple, divorce en événement
@@ -88,7 +88,7 @@ def test_personnes_traduites(instantane):
     plan = traduire(instantane)
     pers = {o["handle"]: o for o in plan.objets if o["_class"] == "Person"}
     pa, pn, pb = pers["tmpa"], pers["tmpn"], pers["tmpb"]
-    attributs = lambda o: {a["type"]["string"]: a["value"] for a in o["attribute_list"]}
+    attributs = lambda o: {a["type"]: a["value"] for a in o["attribute_list"]}
     assert attributs(pa) == {"treemich": "pa", "Immich": "im-pa"}
     assert pa["gender"] == 1 and pers["tmpb"]["gender"] == 0
     assert pn["gender"] == AUTRE and attributs(pn)["genre treemich"] == "OTHER"
@@ -246,3 +246,45 @@ def test_amitie_laissee_dans_treemich_et_champs_surveilles():
     pa = next(o for o in plan.objets if o["handle"] == "tma")
     assert pa["primary_name"]["nick"] == "Nana"
     assert plan.arbre.personnes["a"].naissance == (1950, 3, 4)                         # birthDate de secours
+
+
+# ------------------------------------------------------------ 0.2.1 : types en texte, écriture ratée retirée
+
+def test_types_gramps_envoyes_en_texte(instantane):
+    """Vu sur la vraie installation : un type en objet sans « value » perd son texte dans Gramps."""
+    def types(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if k in ("type", "role"):
+                    assert isinstance(v, str), (k, v)
+                types(v)
+        elif isinstance(o, list):
+            for v in o:
+                types(v)
+    plan = traduire(instantane)
+    types(plan.objets)
+
+
+def test_ecriture_relue_avec_les_attributs(cli):
+    dossier, _, faux_g = cli
+    commande.main(["instantane"])
+    assert commande.main(["ecrire"]) == 0
+    p = next(iter(faux_g.objets["people"].values()))
+    assert any(a["type"] == "treemich" and a["value"] for a in p["attribute_list"])
+
+
+def test_annuler_ecriture_ne_retire_que_la_bascule(cli):
+    from app import sauvegarde
+    from app.bascule.gramps import ErreurGramps
+    dossier, _, faux_g = cli
+    commande.main(["instantane"])
+    commande.main(["ecrire"])
+    g = client_gramps(faux_g)
+    faux_g.objets["people"]["autre"] = {"handle": "autre", "attribute_list": []}
+    with pytest.raises(ErreurGramps, match="ne viennent pas de la bascule"):
+        sauvegarde.annuler_ecriture(g, pause=0)
+    assert faux_g.suppressions == 0
+    del faux_g.objets["people"]["autre"]
+    n = sauvegarde.annuler_ecriture(g, pause=0)
+    assert n["people"] == 19 and faux_g.suppressions == 1 and g.est_vide()
+    assert commande.main(["ecrire"]) == 0                       # la bascule peut être refaite

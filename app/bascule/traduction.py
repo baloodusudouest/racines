@@ -231,8 +231,14 @@ def _date_gramps(d: Date | None) -> dict:
     return {"_class": "Date", "dateval": [j, m, a, False], "quality": 0, "modifier": 0}
 
 
-def _type(classe: str, texte: str) -> dict:
-    return {"_class": classe, "string": texte}
+def _type(classe: str, texte: str) -> str:
+    """Un type Gramps s'envoie en TEXTE (« Birth », « treemich ») : Gramps Web le traduit lui-même
+    (fix_object_dict → _set_type_from_string ; type connu → son numéro, sinon type libre « Custom » avec ce texte).
+    0.2.1 : la forme {"_class", "string"} sans « value » faisait perdre le texte (GrampsType.set_object_state lit
+    « value » ; sans lui, type par défaut) — vu sur la vraie installation le 13/12/2026 : attribut « treemich »
+    illisible, arbre écrit mais introuvable à la relecture. `classe` reste pour la lecture du code."""
+    del classe
+    return texte
 
 
 def _attribut(nom: str, valeur: str) -> dict:
