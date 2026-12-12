@@ -77,7 +77,7 @@ def test_familles_selon_les_regles(instantane):
     assert (frozenset(), frozenset({"pl", "pm"})) in f
     # fratrie mixte : famille sans parents, et à vérifier
     assert (frozenset(), frozenset({"pc", "pn"})) in f
-    assert any("pn" in ligne and "fratrie" in ligne for ligne in plan.a_verifier)
+    assert any("(pn)" in ligne and "fratrie" in ligne for ligne in plan.a_verifier)
     # trois parents : couple po + pp, et pq seul
     assert (frozenset({"po", "pp"}), frozenset({"pr"})) in f
     assert (frozenset({"pq"}), frozenset({"pr"})) in f
@@ -209,3 +209,40 @@ def test_essai_gramps_mauvais_mot_de_passe():
         return httpx.Response(401) if requete.url.path == "/api/token/" else httpx.Response(200, json={})
     with pytest.raises(RuntimeError, match="refuse la connexion"):
         essais.essai_gramps(client_gramps(refuse))
+
+
+# ------------------------------------------------------------ 0.1.2 : champs vus sur le vrai Treemich, choix de Julien
+
+def test_nom_en_majuscules_coupe_sinon_a_verifier():
+    from app.bascule.traduction import _couper
+    assert _couper("Léon ORME") == ("Léon", "ORME")
+    assert _couper("Anne Lise DE LA FONTE") == ("Anne Lise", "DE LA FONTE")
+    assert _couper("Jean-Léon ROCHE-NOIRE") == ("Jean-Léon", "ROCHE-NOIRE")
+    assert _couper("Léon Orme") == ("Léon Orme", "")
+    assert _couper("SACHA") == ("SACHA", "")
+    personnes = [{"id": "x1", "name": "Léon ORME", "profile": {"givenName": "Léon ORME", "surname": ""}},
+                 {"id": "x2", "name": "Lucie Orme", "profile": {"givenName": "Lucie Orme", "surname": ""}}]
+    plan = traduire(lecteur(FauxTreemich(personnes=personnes, relations=[], evenements={})).instantane())
+    noms = {o["handle"]: o["primary_name"] for o in plan.objets if o["_class"] == "Person"}
+    assert (noms["tmx1"]["first_name"], noms["tmx1"]["surname_list"][0]["surname"]) == ("Léon", "ORME")
+    assert noms["tmx2"]["surname_list"][0]["surname"] == ""
+    assert [l for l in plan.a_verifier if "x2" in l] and not [l for l in plan.a_verifier if "x1" in l]
+
+
+def test_amitie_laissee_dans_treemich_et_champs_surveilles():
+    personnes = [{"id": "a", "name": "A", "profile": {"givenName": "Ana", "surname": "IF", "nicknames": ["Nana"],
+                                                      "id": "a", "externalIds": {}},
+                  "birthDate": "1950-03-04", "displayName": None, "hasRelationship": True, "thumbnailPath": None},
+                 {"id": "b", "name": "B", "profile": {"givenName": "Bob", "surname": "IF"}}]
+    evenements = {"b": [{"eventType": "BIRTH", "year": 1920, "month": None, "day": None, "dateQualifier": "ABOUT",
+                         "endYear": None, "notes": None, "citations": [], "customLabel": None, "familyId": None}]}
+    relations = [{"fromPersonId": "a", "toPersonId": "b", "type": "FRIEND_OF", "familyId": None},
+                 {"fromPersonId": "b", "toPersonId": "a", "type": "FRIEND_OF", "familyId": None}]
+    plan = traduire(lecteur(FauxTreemich(personnes=personnes, relations=relations, evenements=evenements)).instantane())
+    assert not any(plan.arbre.champs_inconnus.values())
+    assert any("1 lien(s) d'amitié laissé(s)" in e for e in plan.arbre.ecarts)
+    assert not any("FRIEND_OF" in e for e in plan.arbre.ecarts)
+    assert any("dateQualifier" in e and "ABOUT" in e for e in plan.arbre.ecarts)     # jamais perdu en silence
+    pa = next(o for o in plan.objets if o["handle"] == "tma")
+    assert pa["primary_name"]["nick"] == "Nana"
+    assert plan.arbre.personnes["a"].naissance == (1950, 3, 4)                         # birthDate de secours

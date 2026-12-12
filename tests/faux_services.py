@@ -37,7 +37,7 @@ PERSONNES = [
     p("pm", "Marc", "BOULEAU", "MALE"),
     p("pn", "Noé", "ORME", "OTHER", favoriteColor="vert"),   # frère de pc, sans parents écrits : fratrie mixte
     p("po", "Olga", "CYPRÈS", "FEMALE"),             # 3 parents pour pr
-    p("pp", "Paul", "CYPRÈS", "MALE"),
+    p("pp", "Pascal", "CYPRÈS", "MALE"),
     p("pq", "Quentin", "IF", "MALE"),
     p("pr", "Rose", "CYPRÈS", "FEMALE"),
     {"id": "ps", "name": "Sacha", "profile": {}},    # sans nom de famille séparé

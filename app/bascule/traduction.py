@@ -27,13 +27,22 @@ ATTRIBUT_GENRE_BRUT = "genre treemich"
 
 # Clés déjà comprises : toute autre clé est listée dans le rapport (« champs non repris »)
 CLES_PERSONNE = {"id", "name", "profile", "externalIdentities", "createdAt", "updatedAt", "treeId",
-                 "thumbnail", "thumbnailUrl", "avatarUrl"}
-CLES_PROFIL = {"givenName", "surname", "gender", "displayNameOverride"}
+                 "thumbnail", "thumbnailUrl", "avatarUrl",
+                 # 0.1.2 : vus sur le vrai Treemich (12/12/2026) ; vignette refaite depuis Immich, rien à reprendre
+                 "thumbnailPath", "hasRelationship", "displayName", "birthDate"}
+CLES_PROFIL = {"givenName", "surname", "gender", "displayNameOverride", "id", "externalIds", "nicknames"}
 CLES_EVENEMENT = {"id", "eventType", "year", "month", "day", "personId", "createdAt", "updatedAt",
-                  "place", "placeName", "location", "latitude", "longitude", "lat", "lng", "lon"}
+                  "place", "placeName", "location", "latitude", "longitude", "lat", "lng", "lon",
+                  "dateQualifier", "endYear", "endMonth", "endDay", "notes", "citations", "customLabel", "familyId"}
 CLES_RELATION = {"id", "fromPersonId", "toPersonId", "type", "marriageAnniversaryDate", "divorceDate",
-                 "createdAt", "updatedAt", "treeId"}
+                 "createdAt", "updatedAt", "treeId", "familyId"}
 TYPES_LIEN = {"SPOUSE_OF", "PARENT_OF", "CHILD_OF", "SIBLING_OF"}
+TYPES_LAISSES = {"FRIEND_OF"}    # choix de Julien du 12/12/2026 : l'amitié reste dans Treemich, pas dans l'arbre
+
+# 0.1.2 : champs connus mais pas encore traduits ; tous vides sur le vrai Treemich (12/12/2026). Une valeur qui
+# apparaîtrait est listée « non repris » (jamais perdue en silence) : date « vers / avant », période, note, source…
+VIDES_EVENEMENT = {"endYear": None, "endMonth": None, "endDay": None, "notes": None, "customLabel": None,
+                   "familyId": None, "citations": [], "dateQualifier": "EXACT"}
 
 Date = tuple[int, int, int]    # (année, mois, jour), 0 = inconnu
 
@@ -48,6 +57,7 @@ class Personne:
     genre: int
     genre_brut: str
     immich: str = ""
+    surnoms: str = ""
     naissance: Date | None = None
     deces: Date | str | None = None          # « inconnue » : décès enregistré sans date
     lieu_naissance: dict | None = None
@@ -105,12 +115,26 @@ def _lieu(e: dict) -> dict | None:
     return {"nom": nom, "lat": "" if lat is None else str(lat), "lon": "" if lon is None else str(lon)}
 
 
+def _couper(complet: str) -> tuple[str, str]:
+    """0.1.2 (choix de Julien) : « Léon ORME » → (Léon, ORME) quand la fin est en MAJUSCULES ;
+    sinon (« Léon Orme ») rien n'est coupé et la personne reste « à vérifier »."""
+    mots = complet.split()
+    fin = len(mots)
+    while fin > 1 and mots[fin - 1].isupper() and len(mots[fin - 1].strip("-'")) > 1:
+        fin -= 1
+    if 0 < fin < len(mots):
+        return " ".join(mots[:fin]), " ".join(mots[fin:])
+    return complet, ""
+
+
 def _noms(p: dict) -> tuple[str, str]:
     profil = p.get("profile") or {}
     prenom, nom = (profil.get("givenName") or "").strip(), (profil.get("surname") or "").strip()
-    if prenom or nom:
-        return prenom, nom
-    return (p.get("name") or "").strip(), ""
+    if not prenom and not nom:
+        prenom = (p.get("name") or "").strip()
+    if prenom and not nom:
+        return _couper(prenom)
+    return prenom, nom
 
 
 def lire(instantane: dict) -> Arbre:
@@ -127,9 +151,15 @@ def lire(instantane: dict) -> Arbre:
         prenom, nom = _noms(p)
         immich = next((str(i.get("providerPersonId")) for i in p.get("externalIdentities") or []
                        if i.get("provider") == "IMMICH" and i.get("providerPersonId")), "")
-        pers = Personne(tid=tid, prenom=prenom, nom=nom, genre=GENRES.get(brut, AUTRE), genre_brut=brut, immich=immich)
+        surnoms = profil.get("nicknames") or []
+        pers = Personne(tid=tid, prenom=prenom, nom=nom, genre=GENRES.get(brut, AUTRE), genre_brut=brut, immich=immich,
+                        surnoms=", ".join(surnoms) if isinstance(surnoms, list) else str(surnoms))
         for e in instantane.get("evenements", {}).get(tid, []):
             arbre.champs_inconnus["evenement"] |= set(e) - CLES_EVENEMENT
+            for cle, vide in VIDES_EVENEMENT.items():
+                if cle in e and e[cle] not in (vide, None) and e[cle] != []:
+                    arbre.ecarts.append(f"{tid} : événement {e.get('eventType')} — « {cle} » = {e[cle]!r} pas encore "
+                                        "traduit (date écrite comme exacte).")
             t = e.get("eventType")
             if t == "BIRTH":
                 if pers.naissance is not None or pers.lieu_naissance is not None:
@@ -143,11 +173,18 @@ def lire(instantane: dict) -> Arbre:
                 pers.deces, pers.lieu_deces = (_date_evenement(e) or "inconnue"), _lieu(e)
             else:
                 arbre.ecarts.append(f"{tid} : événement « {t} » non repris (pas encore traduit).")
+        if p.get("birthDate") and pers.naissance is None:
+            pers.naissance = date_iso(str(p["birthDate"]))
+            arbre.ecarts.append(f"{tid} : naissance lue dans « birthDate » (pas d'événement de naissance).")
         arbre.personnes[tid] = pers
 
+    laisses: set[frozenset] = set()
     for r in instantane.get("relations", []):
         arbre.champs_inconnus["relation"] |= set(r) - CLES_RELATION
         de, vers, t = r.get("fromPersonId"), r.get("toPersonId"), r.get("type")
+        if t in TYPES_LAISSES:
+            laisses.add(frozenset((de, vers)))
+            continue
         if t not in TYPES_LIEN:
             arbre.ecarts.append(f"Lien de type « {t} » entre {de} et {vers} non repris.")
             continue
@@ -173,6 +210,8 @@ def lire(instantane: dict) -> Arbre:
             # PARENT_OF : « de » est parent de « vers » ; CHILD_OF : « de » est enfant de « vers »
             parent, enfant = (de, vers) if t == "PARENT_OF" else (vers, de)
             arbre.parents.setdefault(enfant, set()).add(parent)
+    if laisses:
+        arbre.ecarts.append(f"{len(laisses)} lien(s) d'amitié laissé(s) dans Treemich (choix de Julien du 12/12/2026).")
     return arbre
 
 
@@ -260,7 +299,7 @@ def traduire(instantane: dict) -> Plan:
     for tid, p in sorted(arbre.personnes.items()):
         refs: list[dict] = []
         objet = {"_class": "Person", "handle": _poignee("p", tid), "gender": p.genre,
-                 "primary_name": {"_class": "Name", "first_name": p.prenom,
+                 "primary_name": {"_class": "Name", "first_name": p.prenom, "nick": p.surnoms,
                                   "surname_list": [{"_class": "Surname", "surname": p.nom, "primary": True}]},
                  "attribute_list": [_attribut(ATTRIBUT_TREEMICH, tid)],
                  "birth_ref_index": -1, "death_ref_index": -1}
@@ -346,9 +385,11 @@ def traduire(instantane: dict) -> Plan:
     for membres in sorted(sorted(c) for c in composantes.values()):
         avec_parents = [m for m in membres if m in enfants_de]
         if avec_parents:
-            a_verifier.append("Frères et sœurs sans parents communs dans Treemich (" + ", ".join(membres) + ") : "
-                              "famille « fratrie » sans parents ajoutée ; " + ", ".join(avec_parents) +
-                              " y figure en plus de sa famille avec parents.")
+            nom = lambda t: f"{arbre.personnes[t].prenom} {arbre.personnes[t].nom}".strip() + f" ({t})"
+            a_verifier.append("Frères et sœurs sans parents communs dans Treemich : " + ", ".join(map(nom, membres)) +
+                              ". Famille « fratrie » sans parents ajoutée ; "
+                              + ("figurent" if len(avec_parents) > 1 else "figure") + " aussi dans une famille avec "
+                              "parents : " + ", ".join(arbre.personnes[t].prenom for t in avec_parents) + ".")
         familles.append({"_class": "Family", "handle": _poignee("f", "fratrie", *membres),
                          "father_handle": None, "mother_handle": None,
                          "type": _type("FamilyRelType", "Unknown"),

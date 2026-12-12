@@ -3,7 +3,9 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
-## État (12/12/2026) — 0.1.1 : tranche 1, outils de bascule
+## État (13/12/2026) — 0.1.2 : tranche 1, outils de bascule
+
+- 0.1.2 : essai sur le vrai Treemich **équivalent** (12/12/2026) ; champs vides du vrai Treemich connus et surveillés ; amitiés laissées, noms en MAJUSCULES coupés (choix de Julien). Reste avant `ecrire` : carnet 3.16, sauvegarde Gramps XML et restauration jouée, gel de Treemich.
 
 - 0.1.1 : déployé une première fois sur le NAS (0.1.0) ; fiches Connexion en 401 car l'essai était sans compte → vrais essais avec les comptes (`app/bascule/essais.py`).
 

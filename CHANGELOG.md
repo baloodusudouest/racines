@@ -1,5 +1,18 @@
 # Journal des versions — Racines
 
+## 0.1.2 — 13/12/2026 — après l'essai sur le vrai Treemich
+
+- Essai réel du 12/12/2026 : **équivalent** (281 personnes, 29 couples, 107 liens parent → enfant, 40 fratries,
+  247 liens Immich, 91 naissances, 3 décès).
+- Champs relevés sur le vrai Treemich, tous vides ou par défaut : `dateQualifier` (EXACT), `endYear/Month/Day`, `notes`,
+  `citations`, `customLabel`, `familyId`, `nicknames`, `birthDate`, `displayName`. Ils sont désormais connus ; une valeur
+  qui apparaîtrait (date « vers », période, note, source) est listée « non repris », jamais perdue en silence.
+  Surnoms → `nick` du nom Gramps ; `birthDate` sert de naissance de secours.
+- Choix de Julien : liens d'amitié (FRIEND_OF) laissés dans Treemich (une ligne de compte, plus d'écart par lien) ;
+  nom entier dans le prénom coupé quand la fin est en MAJUSCULES (exemple inventé : « Léon ORME »), sinon
+  « à vérifier » ; doublons gardés tels quels (fusion plus tard dans Racines).
+- Lignes « à vérifier » des fratries lisibles (prénom, nom, identifiant).
+
 ## 0.1.1 — 12/12/2026 — fiches Connexion : vrais essais avec les comptes
 
 - Sur le NAS, Treemich et Gramps Web s'affichaient « Ne répond pas » (HTTP 401) : l'essai faisait un GET sans compte.
