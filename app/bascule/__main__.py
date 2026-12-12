@@ -5,6 +5,13 @@
     docker exec -it racines python -m app.bascule ecrire
     docker exec -it racines python -m app.bascule comparer
 
+Sauvegarde (0.2.0) :
+
+    … python -m app.bascule sauvegarder           export Gramps XML, relu et comparé (aussi chaque nuit à 02:30)
+    … python -m app.bascule verifier-sauvegarde   relit une sauvegarde et la compare à Gramps en ligne
+    … python -m app.bascule vider                 vide Gramps (répétition ; compte Owner, confirmation « VIDER »)
+    … python -m app.bascule restaurer             importe la sauvegarde dans un Gramps vide, puis compare
+
 Les fichiers vont dans <données de Racines>/bascule/ : instantanés bruts de Treemich (jamais modifiés), essai.json
 et rapport.json (lus par l'écran « Bascule »). Rien n'est écrit dans Treemich, à aucune étape.
 """
@@ -116,11 +123,15 @@ def afficher(resultat: dict) -> None:
 
 def main(arguments: list[str] | None = None) -> int:
     analyse = argparse.ArgumentParser(prog="python -m app.bascule", description="Bascule Treemich → Gramps Web.")
-    analyse.add_argument("etape", choices=["instantane", "essai", "ecrire", "comparer"])
+    analyse.add_argument("etape", choices=["instantane", "essai", "ecrire", "comparer",
+                                           "sauvegarder", "verifier-sauvegarde", "vider", "restaurer"])
     analyse.add_argument("--instantane", help="fichier d'instantané (défaut : le plus récent)")
+    analyse.add_argument("--fichier", help="sauvegarde .gramps (défaut : la plus récente)")
     args = analyse.parse_args(arguments)
     d = dossier()
     try:
+        if args.etape in ("sauvegarder", "verifier-sauvegarde", "vider", "restaurer"):
+            return sauvegardes(args)
         if args.etape == "instantane":
             inst = treemich().instantane()
             chemin = d / ("treemich-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".json")
@@ -149,6 +160,61 @@ def main(arguments: list[str] | None = None) -> int:
     except (ErreurTreemich, ErreurGramps) as exc:
         print(str(exc), file=sys.stderr)
         return 2
+
+
+def proprietaire() -> Gramps:
+    """Compte propriétaire de Gramps (rôle Owner), tapé dans la console, jamais gardé ni écrit."""
+    import getpass
+    utilisateur = input("Compte propriétaire de Gramps Web (Owner) : ").strip()
+    mot_de_passe = getpass.getpass("Mot de passe (rien ne s'affiche) : ")
+    return Gramps(os.environ.get("RACINES_GRAMPS_URL", "http://grampsweb:5000"), utilisateur, mot_de_passe,
+                  lecture_seule=maison.lecture_seule("RACINES_LECTURE_SEULE"))
+
+
+def fichier_sauvegarde(nom: str | None) -> Path:
+    from .. import sauvegarde
+    d = sauvegarde.dossier(Path(os.environ.get("RACINES_DATA", "/data")))
+    if nom:
+        return Path(nom) if Path(nom).is_absolute() else d / nom
+    tous = sorted(d.glob("gramps-*.gramps"))
+    if not tous:
+        raise SystemExit("Aucune sauvegarde : lance d'abord « python -m app.bascule sauvegarder ».")
+    return tous[-1]
+
+
+def afficher_comparaison(c: dict, titre: str) -> None:
+    print(f"{titre} : " + ("équivalent" if c["equivalent"] else f"NON équivalent, {len(c['ecarts'])} écart(s)"))
+    for nom, (a, b) in c["comptes"].items():
+        print(f"  {nom:34} {a:>5}   {b:>5}")
+    for ligne in c["ecarts"][:40]:
+        print("  - " + ligne)
+
+
+def sauvegardes(args) -> int:
+    from .. import sauvegarde
+    data = Path(os.environ.get("RACINES_DATA", "/data"))
+    if args.etape == "sauvegarder":
+        r = sauvegarde.sauvegarder(gramps(), data)
+        print(f"Sauvegarde : {r['fichier']} ({r['taille'] // 1024} Ko), {r['gardes']} gardée(s).")
+        afficher_comparaison(r["comparaison"], "Relue et comparée à Gramps en ligne")
+        return 0
+    chemin = fichier_sauvegarde(args.fichier)
+    if args.etape == "verifier-sauvegarde":
+        c = sauvegarde.comparer_fichier(chemin, gramps())
+        afficher_comparaison(c, f"{chemin.name} comparée à Gramps en ligne")
+        return 0 if c["equivalent"] else 1
+    p = proprietaire()
+    if args.etape == "vider":
+        print("Vider l'arbre de Gramps (répétition de restauration). Tape VIDER pour confirmer : ", end="")
+        if input().strip() != "VIDER":
+            print("Rien n'a été fait.")
+            return 1
+        sauvegarde.vider(p, data)
+        print("Arbre de Gramps vidé. Suite : « python -m app.bascule restaurer ».")
+        return 0
+    c = sauvegarde.restaurer(p, chemin)
+    afficher_comparaison(c, f"Restauration de {chemin.name}")
+    return 0 if c["equivalent"] else 1
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ dates partielles, décès sans date, lieu de naissance, lien Immich, champ incon
 """
 from __future__ import annotations
 
+import gzip
 import json
 
 import httpx
@@ -118,6 +119,65 @@ class FauxGramps:
         self.objets: dict[str, dict[str, dict]] = {"people": {}, "families": {}, "events": {}, "places": {}}
         self.ecritures = 0
         self.jetons = 0
+        self.suppressions = 0
+        self.imports = 0
+
+    def _tache(self):
+        return httpx.Response(202, json={"task": {"href": "/api/tasks/t1", "id": "t1"}})
+
+    def xml(self) -> str:
+        """Le fichier .gramps tel que l'écrit Gramps 6.0 (plugins/export/exportxml.py), sur les objets gardés."""
+        from xml.sax.saxutils import quoteattr, escape
+
+        def iso(d):
+            j, m, a = (list((d or {}).get("dateval") or [0, 0, 0]) + [0, 0, 0])[:3]
+            y = "????" if not a else f"{a:04d}"
+            mm = "" if not m and not j else ("-??" if not m else f"-{m:02d}")
+            dd = "" if not j else f"-{j:02d}"
+            r = y + mm + dd
+            return "" if not r.replace("-", "").replace("?", "") else r
+        genres = {0: "F", 1: "M", 2: "U", 3: "X"}
+        l = ['<?xml version="1.0" encoding="UTF-8"?>', '<database xmlns="http://gramps-project.org/xml/1.7.2/">',
+             "  <events>"]
+        for e in self.objets["events"].values():
+            l.append(f'    <event handle="_{e["handle"]}" id="E1">')
+            l.append(f"      <type>{escape(e['type'] if isinstance(e['type'], str) else e['type']['string'])}</type>")
+            if iso(e.get("date")):
+                l.append(f'      <dateval val="{iso(e.get("date"))}"/>')
+            l.append("    </event>")
+        l += ["  </events>", "  <people>"]
+        for p in self.objets["people"].values():
+            nom = p.get("primary_name") or {}
+            l.append(f'    <person handle="_{p["handle"]}" id="I1">')
+            l.append(f"      <gender>{genres[p.get('gender', 2)]}</gender>")
+            l.append('      <name type="Birth Name">')
+            if nom.get("first_name"):
+                l.append(f"        <first>{escape(nom['first_name'])}</first>")
+            for sn in nom.get("surname_list") or []:
+                l.append(f"        <surname>{escape(sn.get('surname', ''))}</surname>")
+            l.append("      </name>")
+            for r in p.get("event_ref_list") or []:
+                l.append(f'      <eventref hlink="_{r["ref"]}" role="Primary"/>')
+            for a in p.get("attribute_list") or []:
+                t = a["type"] if isinstance(a["type"], str) else a["type"]["string"]
+                l.append(f"      <attribute type={quoteattr(t)} value={quoteattr(a['value'])}/>")
+            l.append("    </person>")
+        l += ["  </people>", "  <families>"]
+        for f in self.objets["families"].values():
+            t = f["type"] if isinstance(f["type"], str) else f["type"]["string"]
+            l.append(f'    <family handle="_{f["handle"]}" id="F1">')
+            l.append(f'      <rel type="{t}"/>')
+            if f.get("father_handle"):
+                l.append(f'      <father hlink="_{f["father_handle"]}"/>')
+            if f.get("mother_handle"):
+                l.append(f'      <mother hlink="_{f["mother_handle"]}"/>')
+            for r in f.get("event_ref_list") or []:
+                l.append(f'      <eventref hlink="_{r["ref"]}" role="Family"/>')
+            for c in f.get("child_ref_list") or []:
+                l.append(f'      <childref hlink="_{c["ref"]}"/>')
+            l.append("    </family>")
+        l += ["  </families>", "</database>"]
+        return "\n".join(l)
 
     SORTES = {"Person": "people", "Family": "families", "Event": "events", "Place": "places"}
 
@@ -152,6 +212,27 @@ class FauxGramps:
                 self.objets[self.SORTES[o["_class"]]][o["handle"]] = self._aplatir(o)
             self.ecritures += 1
             return httpx.Response(201, json=[{"type": "add", "handle": o["handle"]} for o in recus])
+        if chemin == "/api/exporters/gramps/file" and requete.method == "GET":
+            return httpx.Response(200, content=gzip.compress(self.xml().encode()))
+        if chemin == "/api/objects/delete/" and requete.method == "POST":
+            self.suppressions += 1
+            for sorte in self.objets:
+                self.objets[sorte].clear()
+            return self._tache()
+        if chemin == "/api/importers/gramps/file" and requete.method == "POST":
+            from app.sauvegarde import lire_xml
+            import tempfile
+            with tempfile.NamedTemporaryFile(suffix=".gramps") as f:
+                f.write(requete.content)
+                f.flush()
+                personnes, familles, evenements = lire_xml(f.name)
+            for sorte, liste in (("people", personnes), ("families", familles), ("events", evenements)):
+                for o in liste:
+                    self.objets[sorte][o["handle"]] = o
+            self.imports += 1
+            return self._tache()
+        if chemin.startswith("/api/tasks/"):
+            return httpx.Response(200, json={"state": "SUCCESS", "result": "ok"})
         for sorte in self.objets:
             if chemin == f"/api/{sorte}/" and requete.method == "GET":
                 liste = list(self.objets[sorte].values())

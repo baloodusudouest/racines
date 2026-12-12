@@ -22,7 +22,7 @@ from pathlib import Path
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import __version__, maison
+from . import __version__, maison, sauvegarde
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .config import APPLI, Config, charger
 
@@ -77,7 +77,10 @@ async def cycle(app: FastAPI):
                         k, REGLAGES_VARIABLES[k])
     ETAT["reglages"] = reglages
     ETAT.setdefault("lire_anneau", None)     # les tests y mettent un faux Anneau (argument lire= de maison)
+    # 0.2.0 : sauvegarde de Gramps chaque nuit (02:30), si le compte de Racines est configuré
+    nuit = asyncio.create_task(sauvegarde.boucle(_gramps_ou_rien, cfg.data))
     yield
+    nuit.cancel()
 
 
 app = FastAPI(title=APPLI, version=__version__, lifespan=cycle, docs_url=None, redoc_url=None)
@@ -216,6 +219,13 @@ def essai_ecriture():
 # L'écran « Bascule » montre le dernier essai et le dernier rapport écrits par la commande `python -m app.bascule`
 # (dossier <données>/bascule). La bascule elle-même se lance dans le conteneur, pas depuis l'écran.
 
+def _gramps_ou_rien():
+    if not os.environ.get("RACINES_GRAMPS_PASSWORD"):
+        return None
+    from .bascule import __main__ as commande
+    return commande.gramps()
+
+
 def _lire_bascule(nom: str) -> dict | None:
     chemin = ETAT["cfg"].data / "bascule" / nom
     try:
@@ -235,6 +245,7 @@ def bascule():
         "instantanes": instantanes,
         "essai": _lire_bascule("essai.json"),
         "rapport": _lire_bascule("rapport.json"),
+        "sauvegarde": sauvegarde.derniere(cfg.data),
         "donnees_inscriptibles": _inscriptible(cfg.data),
     }
 

@@ -3,7 +3,9 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
-## État (13/12/2026) — 0.1.2 : tranche 1, outils de bascule
+## État (13/12/2026) — 0.2.0 : tranche 1, bascule et sauvegarde
+
+- 0.2.0 : sauvegarde Gramps XML de nuit (02:30), relue et comparée ; `vider` + `restaurer` pour la répétition de restauration (compte Owner tapé, jamais gardé). **Jamais essayé sur la vraie installation** : export réel de Gramps Web, format XML réel (le lecteur suit `exportxml.py` de Gramps 6.0), import par l'API, suppression par l'API (jeton « frais » exigé).
 
 - 0.1.2 : essai sur le vrai Treemich **équivalent** (12/12/2026) ; champs vides du vrai Treemich connus et surveillés ; amitiés laissées, noms en MAJUSCULES coupés (choix de Julien). Reste avant `ecrire` : carnet 3.16, sauvegarde Gramps XML et restauration jouée, gel de Treemich.
 

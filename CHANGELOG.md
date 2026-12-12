@@ -1,5 +1,21 @@
 # Journal des versions — Racines
 
+## 0.2.0 — 13/12/2026 — sauvegarde de Gramps et répétition de restauration
+
+- `app/sauvegarde.py` : chaque nuit à 02:30 (tâche régulière « sauvegarde-gramps », 24 h) et par
+  `python -m app.bascule sauvegarder`, export complet **Gramps XML** (`GET /api/exporters/gramps/file`, vivants et
+  privés compris) dans <données>/sauvegardes/, gardé 30 jours (7 au moins). La copie hors NAS suit la sauvegarde du
+  dossier Docker.
+- Chaque sauvegarde est **relue** (XML décodé sans Gramps, d'après `exportxml.py` de Gramps 6.0) et comparée à Gramps
+  en ligne (mêmes faits que la bascule) ; résultat dans `sauvegardes/derniere.json` et à l'écran Bascule ; une copie
+  incomplète fait échouer la tâche (orange dans l'Anneau).
+- Répétition de restauration : `vider` (compte propriétaire tapé dans la console, confirmation « VIDER » ; refusé si une
+  personne a été ajoutée après la bascule ou sans sauvegarde relue de moins d'une heure) puis `restaurer` (import dans
+  un Gramps vide par `POST /api/importers/gramps/file`, attente de la tâche, comparaison). `verifier-sauvegarde` relit
+  une sauvegarde à la demande.
+- Client Gramps : en-têtes supplémentaires acceptés (envoi d'un fichier).
+- 42 tests (dont 10 de sauvegarde, 1 d'écran de plus).
+
 ## 0.1.2 — 13/12/2026 — après l'essai sur le vrai Treemich
 
 - Essai réel du 12/12/2026 : **équivalent** (281 personnes, 29 couples, 107 liens parent → enfant, 40 fratries,

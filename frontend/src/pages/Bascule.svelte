@@ -124,6 +124,31 @@
       </section>
     {/if}
   {/if}
+  {#if donnees?.sauvegarde}
+    {@const sv = donnees.sauvegarde}
+    <section class="rounded-2xl border bg-card p-4 md:p-5" aria-label="Sauvegarde de Gramps">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 class="text-intertitre">Sauvegarde de Gramps</h2>
+        <span
+          class="rounded-full px-3 py-1 text-petit font-medium {sv.comparaison.equivalent
+            ? 'border text-foreground'
+            : 'border border-destructive text-destructive'}"
+        >
+          {sv.comparaison.equivalent ? 'Relue : complète' : `${sv.comparaison.ecarts.length} écart(s)`}
+        </span>
+      </div>
+      <p class="mt-1 text-petit text-muted-foreground break-words">
+        {quand(sv.le)} · {sv.fichier} · {Math.round(sv.taille / 1024)} Ko · {sv.gardes} gardée(s), 30 jours · chaque nuit à 02:30
+      </p>
+      {#if !sv.comparaison.equivalent}
+        <ul class="mt-2 flex flex-col gap-1 text-secondaire">
+          {#each sv.comparaison.ecarts.slice(0, 20) as ligne}
+            <li class="rounded-lg border px-3 py-2 break-words">{ligne}</li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
   {#if donnees?.instantanes?.length}
     <p class="text-petit text-muted-foreground">Instantanés gardés : {donnees.instantanes.length} (le plus récent : {donnees.instantanes.at(-1)}).</p>
   {/if}

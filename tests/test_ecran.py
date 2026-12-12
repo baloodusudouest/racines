@@ -118,6 +118,22 @@ def test_bascule_essai_affiche(navigateur, adresse, donnees, taille):
 
 
 @pytest.mark.parametrize("taille", TAILLES)
+def test_bascule_sauvegarde_affichee(navigateur, adresse, donnees, taille):
+    (donnees / "sauvegardes").mkdir(exist_ok=True)
+    (donnees / "sauvegardes" / "derniere.json").write_text(json.dumps({
+        "le": "2026-12-13T01:30:00+00:00", "fichier": "gramps-20261213-023000.gramps", "taille": 51234,
+        "gardes": 3, "retires": [], "comparaison": {"equivalent": False, "ecarts": ["Lien parent → enfant absent de "
+                                                    "la sauvegarde : t-un-identifiant-tres-long-sans-espace-aucun"],
+                                                    "comptes": {}}}))
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    page.get_by_role("region", name="Sauvegarde de Gramps").wait_for()
+    page.get_by_text("1 écart(s)").wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
 @pytest.mark.parametrize("ecran", ["reglages", "connexion"])
 def test_autres_ecrans(navigateur, adresse, taille, ecran):
     page, erreurs = ouvrir(navigateur, adresse, taille, ecran, tolere=("Failed to load resource",))

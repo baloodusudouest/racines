@@ -45,12 +45,13 @@ class Gramps:
         if methode != "GET" and self.lecture_seule:
             raise LectureSeule("Racines est en lecture seule (RACINES_LECTURE_SEULE ou MAISON_LECTURE_SEULE) : "
                                "rien n'a été écrit dans Gramps.")
+        supplement = kw.pop("headers", None) or {}
         for essai in range(2):
             if not self._jeton:
                 self._connecter()
+            entetes = {**supplement, "Authorization": f"Bearer {self._jeton}"}
             try:
-                r = self.client.request(methode, self.api + chemin,
-                                        headers={"Authorization": f"Bearer {self._jeton}"}, **kw)
+                r = self.client.request(methode, self.api + chemin, headers=entetes, **kw)
             except httpx.HTTPError as exc:
                 raise ErreurGramps(f"Gramps Web injoignable ({exc.__class__.__name__}).") from exc
             if r.status_code == 401 and essai == 0:     # jeton expiré : un nouveau, une fois
