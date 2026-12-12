@@ -3,7 +3,9 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
-## État (13/12/2026) — 0.2.1 : tranche 1, bascule et sauvegarde
+## État (13/12/2026) — 0.2.2 : tranche 1, bascule et sauvegarde
+
+- 0.2.2 : état de tâche Gramps illisible pendant `vider` (réponse non JSON) → on juge sur le résultat ; message de connexion refusée plus juste.
 
 - 0.2.1 : première écriture réelle illisible (types envoyés en objet sans « value ») → types en texte ; `annuler-ecriture` pour retirer l'écriture ratée (objets « tm… » seulement), puis refaire `ecrire`.
 

@@ -133,3 +133,23 @@ def test_boucle_de_nuit_une_fois(tmp_path, monkeypatch, gramps_plein):
     asyncio.run(sauvegarde.boucle(lambda: g, tmp_path, tours=1))
     assert sauvegarde.derniere(tmp_path)["comparaison"]["equivalent"]
     asyncio.run(sauvegarde.boucle(lambda: None, tmp_path, tours=1))      # Gramps non configuré : rien
+
+
+def test_etat_de_tache_illisible_on_juge_sur_le_resultat(gramps_plein, tmp_path):
+    """Vu le 13/12/2026 : GET /api/tasks/<id> a rendu une réponse non JSON pendant `vider`."""
+    faux, g = gramps_plein
+    sauvegarde.sauvegarder(g, tmp_path)
+    fichier = sorted((tmp_path / "sauvegardes").glob("gramps-*.gramps"))[-1]
+    faux.taches_illisibles = 10**6
+    sauvegarde.vider(g, tmp_path, pause=0)
+    assert g.est_vide()
+    c = sauvegarde.restaurer(g, fichier, pause=0)
+    assert c["equivalent"]
+
+
+def test_message_de_connexion_dit_quel_compte():
+    def refuse(requete):
+        return httpx.Response(403, json={"error": {"message": "Invalid username or password"}})
+    g = Gramps("http://g", "julien", "faux", transport=httpx.MockTransport(refuse))
+    with pytest.raises(ErreurGramps, match="« julien ».*Invalid username or password"):
+        g.est_vide()

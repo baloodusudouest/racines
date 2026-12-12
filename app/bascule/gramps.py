@@ -38,7 +38,13 @@ class Gramps:
         except httpx.HTTPError as exc:
             raise ErreurGramps(f"Gramps Web injoignable ({exc.__class__.__name__}).") from exc
         if r.status_code >= 400:
-            raise ErreurGramps(f"Gramps Web refuse la connexion ({r.status_code}) : vérifie le compte de Racines.")
+            try:
+                motif = (r.json().get("error") or {}).get("message", "")
+            except ValueError:
+                motif = ""
+            qui = self._identifiants["username"]
+            raise ErreurGramps(f"Gramps Web refuse la connexion du compte « {qui} » ({r.status_code}"
+                               + (f", {motif}" if motif else "") + ") : vérifie le nom d'utilisateur et le mot de passe.")
         self._jeton = r.json().get("access_token", "")
 
     def _appel(self, methode: str, chemin: str, **kw) -> httpx.Response:

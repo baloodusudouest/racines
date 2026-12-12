@@ -198,22 +198,38 @@ def derniere(data: Path) -> dict | None:
 
 # ------------------------------------------------------------ restauration (compte propriétaire)
 
-def attendre_tache(g: Gramps, reponse, delai_s: float = 900, pause: float = 2.0) -> dict:
-    """Une tâche de Gramps Web (202 + {"task": {"id"}}) : attend SUCCESS ou FAILURE."""
+def attendre_tache(g: Gramps, reponse, fini=None, delai_s: float = 900, pause: float = 2.0) -> dict:
+    """Une tâche de Gramps Web (202 + {"task": {"id"}}) : attend SUCCESS ou FAILURE.
+
+    0.2.2 (vu sur la vraie installation le 13/12/2026) : `GET /api/tasks/<id>` a rendu une réponse qui n'était pas du
+    JSON. Une réponse illisible n'arrête plus rien : on réessaie, et si l'état de la tâche reste illisible, on juge
+    sur le résultat lui-même avec `fini()` (Gramps vide, arbre importé…)."""
     if reponse.status_code in (200, 201):
         return reponse.json() if reponse.content else {}
     if reponse.status_code != 202:
         raise ErreurGramps(f"Gramps Web a refusé ({reponse.status_code}) : {reponse.text[:200]}")
     tache = (reponse.json().get("task") or {}).get("id")
     fin = time.monotonic() + delai_s
+    illisibles, dernier = 0, ""
     while time.monotonic() < fin:
-        etat = g._appel("GET", f"/tasks/{tache}").json()
-        if etat.get("state") == "SUCCESS":
-            return etat
-        if etat.get("state") == "FAILURE":
-            raise ErreurGramps(f"La tâche de Gramps Web a échoué : {etat.get('result') or etat.get('info')}")
+        r = g._appel("GET", f"/tasks/{tache}")
+        try:
+            etat = r.json()
+        except ValueError:
+            etat, illisibles = None, illisibles + 1
+            dernier = f"{r.status_code} {r.text[:120]!r}"
+        if etat is not None:
+            if etat.get("state") == "SUCCESS":
+                return etat
+            if etat.get("state") == "FAILURE":
+                raise ErreurGramps(f"La tâche de Gramps Web a échoué : {etat.get('result') or etat.get('info')}")
+        elif fini is not None and fini():
+            return {"state": "SUCCESS", "constate": True}
+        elif fini is None and illisibles >= 5:
+            raise ErreurGramps(f"État de la tâche illisible ({dernier}).")
         time.sleep(pause)
-    raise ErreurGramps("La tâche de Gramps Web n'a pas fini à temps (15 minutes).")
+    raise ErreurGramps("La tâche de Gramps Web n'a pas fini à temps (15 minutes)"
+                       + (f" ; dernière réponse illisible : {dernier}." if dernier else "."))
 
 
 def vider(proprietaire: Gramps, data: Path, pause: float = 2.0) -> None:
@@ -232,7 +248,10 @@ def vider(proprietaire: Gramps, data: Path, pause: float = 2.0) -> None:
     age = datetime.now(timezone.utc) - datetime.fromisoformat(d["le"])
     if age > timedelta(hours=1):
         raise ErreurGramps("La dernière sauvegarde a plus d'une heure : lance d'abord « sauvegarder ».")
-    attendre_tache(proprietaire, proprietaire._appel("POST", "/objects/delete/"), pause=pause)
+    attendre_tache(proprietaire, proprietaire._appel("POST", "/objects/delete/"), fini=proprietaire.est_vide,
+                   pause=pause)
+    if not proprietaire.est_vide():
+        raise ErreurGramps("Gramps n'est pas vide après l'effacement : regarde dans Gramps Web avant de continuer.")
 
 
 def annuler_ecriture(proprietaire: Gramps, pause: float = 2.0) -> dict:
@@ -247,7 +266,8 @@ def annuler_ecriture(proprietaire: Gramps, pause: float = 2.0) -> dict:
                            "effacé.")
     if not any(contenu.values()):
         return {s: 0 for s in sortes}
-    attendre_tache(proprietaire, proprietaire._appel("POST", "/objects/delete/"), pause=pause)
+    attendre_tache(proprietaire, proprietaire._appel("POST", "/objects/delete/"), fini=proprietaire.est_vide,
+                   pause=pause)
     if not proprietaire.est_vide():
         raise ErreurGramps("Gramps n'est pas vide après l'effacement : regarde dans Gramps Web avant de continuer.")
     return {s: len(l) for s, l in contenu.items()}
@@ -258,9 +278,10 @@ def restaurer(proprietaire: Gramps, chemin: Path, pause: float = 2.0) -> dict:
     if not proprietaire.est_vide():
         raise ErreurGramps("Gramps contient déjà des personnes : la restauration ne se fait que dans un arbre vide "
                            "(commande « vider »). Rien n'a été écrit.")
+    attendues = len(lire_xml(Path(chemin))[0])
     r = proprietaire._appel("POST", "/importers/gramps/file", content=Path(chemin).read_bytes(),
                             headers={"Content-Type": "application/octet-stream"})
-    attendre_tache(proprietaire, r, pause=pause)
+    attendre_tache(proprietaire, r, fini=lambda: len(proprietaire.liste("people")) >= attendues, pause=pause)
     return comparer_fichier(Path(chemin), proprietaire)
 
 

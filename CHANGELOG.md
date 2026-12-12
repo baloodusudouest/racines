@@ -1,5 +1,14 @@
 # Journal des versions — Racines
 
+## 0.2.2 — 13/12/2026 — état des tâches de Gramps illisible
+
+- Vu à la répétition de restauration (13/12/2026, 00:39) : pendant `vider`, `GET /api/tasks/<id>` a rendu une réponse
+  qui n'était pas du JSON → arrêt brutal (trace Python). Une réponse illisible n'arrête plus rien : on réessaie, et
+  on juge sur le résultat lui-même (Gramps vide pour `vider` et `annuler-ecriture`, toutes les personnes du fichier
+  présentes pour `restaurer`).
+- Connexion refusée : le message nomme le compte et reprend le motif donné par Gramps (« Invalid username or
+  password »…) au lieu de « vérifie le compte de Racines ».
+
 ## 0.2.1 — 13/12/2026 — types Gramps envoyés en texte ; écriture ratée retirée
 
 - **Panne vue à la première vraie bascule** (13/12/2026, 00:2x) : Gramps a accepté l'arbre (281 personnes, 51

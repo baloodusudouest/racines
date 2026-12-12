@@ -121,6 +121,7 @@ class FauxGramps:
         self.jetons = 0
         self.suppressions = 0
         self.imports = 0
+        self.taches_illisibles = 0
 
     def _tache(self):
         return httpx.Response(202, json={"task": {"href": "/api/tasks/t1", "id": "t1"}})
@@ -233,6 +234,9 @@ class FauxGramps:
             self.imports += 1
             return self._tache()
         if chemin.startswith("/api/tasks/"):
+            if self.taches_illisibles:
+                self.taches_illisibles -= 1
+                return httpx.Response(502, text="")
             return httpx.Response(200, json={"state": "SUCCESS", "result": "ok"})
         for sorte in self.objets:
             if chemin == f"/api/{sorte}/" and requete.method == "GET":
