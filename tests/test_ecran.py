@@ -1,0 +1,127 @@
+"""Tests d'écran (0.1.0) : Racines dans un vrai navigateur, sur PC, iPhone et petit téléphone (360 px).
+
+À chaque écran : aucune erreur de page, aucune erreur ni avertissement dans la console, aucun débordement horizontal.
+L'essai de bascule affiché est fabriqué depuis l'arbre INVENTÉ des faux services (aucune personne réelle).
+Sautés si Playwright ou l'interface compilée manquent (la CI les installe : voir .github/workflows/tests.yml).
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+pw = pytest.importorskip("playwright.sync_api")
+STATIQUE = Path(__file__).resolve().parents[1] / "app" / "static"
+pytestmark = pytest.mark.skipif(not (STATIQUE / "index.html").exists(),
+                                reason="interface non compilée (cd frontend && npx vite build)")
+
+MDP = "mot-de-passe-ecran"
+TAILLES = {"pc": {"width": 1366, "height": 900}, "iphone": {"width": 390, "height": 844},
+           "petit": {"width": 360, "height": 740}}
+
+
+@pytest.fixture(scope="module")
+def donnees(tmp_path_factory):
+    return tmp_path_factory.mktemp("ecran")
+
+
+@pytest.fixture(scope="module")
+def adresse(donnees):
+    import uvicorn
+
+    from app import main
+    from app.config import Config
+    main.ETAT.clear()
+    main.ETAT["cfg"] = Config(password=MDP, data=donnees, static=STATIQUE, attente_connexion=False)
+    main.ETAT["lire_anneau"] = lambda adresse, jeton: {"dates": []}
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    serveur = uvicorn.Server(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=serveur.run, daemon=True).start()
+    for _ in range(200):
+        try:
+            if httpx.get(f"http://127.0.0.1:{port}/health", timeout=1).status_code == 200:
+                break
+        except httpx.HTTPError:
+            time.sleep(0.05)
+    yield f"http://127.0.0.1:{port}"
+    serveur.should_exit = True
+    main.ETAT.clear()
+
+
+@pytest.fixture(scope="module")
+def navigateur():
+    with pw.sync_playwright() as p:
+        chrome = os.environ.get("CHROME") or shutil.which("google-chrome")
+        b = p.chromium.launch(executable_path=chrome, args=["--no-sandbox"]) if chrome else p.chromium.launch()
+        yield b
+        b.close()
+
+
+def ouvrir(navigateur, adresse, taille, page_hash="bascule", tolere=()):
+    page = navigateur.new_page(viewport=TAILLES[taille])
+    erreurs = []
+    page.on("pageerror", lambda e: erreurs.append(f"exception : {e}"))
+
+    def console(m):
+        if m.type in ("error", "warning") and not any(t in m.text for t in tolere):
+            erreurs.append(f"console {m.type} : {m.text}")
+    page.on("console", console)
+    page.goto(adresse + "/#/" + page_hash)
+    page.fill("#mot-de-passe", MDP)
+    page.click("button[type=submit]")
+    page.get_by_role("heading", level=1).wait_for()
+    return page, erreurs
+
+
+def sans_debordement(page):
+    assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth + 1")
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_bascule_pas_commencee(navigateur, adresse, donnees, taille):
+    shutil.rmtree(donnees / "bascule", ignore_errors=True)
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    page.get_by_text("La bascule n'a pas encore commencé.").wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_bascule_essai_affiche(navigateur, adresse, donnees, taille):
+    from app.bascule.__main__ import resume_essai
+    from app.bascule.treemich import Treemich
+    from tests.faux_services import FauxTreemich
+    inst = Treemich("http://t", "a@b", "x", transport=httpx.MockTransport(FauxTreemich())).instantane()
+    (donnees / "bascule").mkdir(exist_ok=True)
+    (donnees / "bascule" / "treemich-20261212-170000.json").write_text(json.dumps(inst))
+    (donnees / "bascule" / "essai.json").write_text(json.dumps(resume_essai(inst, "treemich-20261212-170000.json")))
+    page, erreurs = ouvrir(navigateur, adresse, taille)
+    page.get_by_text("Essai à blanc (rien écrit)").wait_for()
+    page.get_by_text("Équivalent", exact=True).wait_for()
+    page.get_by_role("region", name="À vérifier").wait_for()
+    page.get_by_role("region", name="Non repris").wait_for()
+    page.get_by_role("region", name="Champs pas encore traduits").wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+@pytest.mark.parametrize("ecran", ["reglages", "connexion"])
+def test_autres_ecrans(navigateur, adresse, taille, ecran):
+    page, erreurs = ouvrir(navigateur, adresse, taille, ecran, tolere=("Failed to load resource",))
+    page.wait_for_timeout(300)
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()

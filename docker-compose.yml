@@ -1,0 +1,94 @@
+# Racines et Gramps Web, à placer dans la stack homelab.yml (Portainer).
+# Les variables viennent des « Environment variables » de la stack (voir .env.example). Aucune vraie valeur ici.
+#
+# 0.1.0 (tranche 1) : Racines sert à basculer l'arbre de Treemich vers Gramps Web (commande `python -m app.bascule`
+# dans le conteneur) et montre l'essai et le rapport (écran « Bascule »). Gramps Web devient la base de l'arbre.
+# Gramps Web : version FIXE (sa base change de forme aux mises à jour : jamais de mise à jour automatique), un seul
+# travailleur web et un seul travailleur Celery (processeur partagé du NAS). Réseau local seulement : 127.0.0.1 +
+# Tailscale Serve ; SECOURS_ECOUTE=0.0.0.0 l'ouvre aussi en local (dépannage).
+services:
+  racines:
+    image: ghcr.io/baloodusudouest/racines:${RACINES_VERSION:-latest}
+    container_name: racines
+    restart: unless-stopped
+    ports:
+      - "${PORT_RACINES:-8126}:8126"          # réseau local et Tailscale uniquement
+    environment:
+      - TZ=Europe/Paris
+      - MAISON_PASSWORD=${MAISON_PASSWORD}                 # mot de passe commun à toutes les applis (12 caractères au moins)
+      - MAISON_JETON=${MAISON_JETON:-}                     # jeton commun : l'Anneau lit /externe/sauvegarde ; vide = porte fermée
+      - ANNEAU_CLE=${ANNEAU_CLE:-}                         # l'Anneau lit les fiches « Connexion » ; vide = porte fermée
+      - MAISON_LECTURE_SEULE=${MAISON_LECTURE_SEULE:-}     # « oui » : aucune appli n'écrit hors de chez elle
+      - RACINES_LECTURE_SEULE=${RACINES_LECTURE_SEULE:-}   # forçage pour Racines seule : « oui » ou « non » l'emporte
+      # Bascule (tranche 1) : Treemich lu, jamais écrit ; mêmes identifiants que ceux de carnet
+      - RACINES_TREEMICH_URL=http://treemich-api:4000
+      - RACINES_TREEMICH_EMAIL=${CARNET_TREEMICH_EMAIL:-}
+      - RACINES_TREEMICH_PASSWORD=${CARNET_TREEMICH_PASSWORD:-}
+      # Gramps Web : compte « racines » (rôle Editor), créé à la main dans Gramps Web
+      - RACINES_GRAMPS_URL=http://grampsweb:5000
+      - RACINES_GRAMPS_UTILISATEUR=racines
+      - RACINES_GRAMPS_PASSWORD=${RACINES_GRAMPS_PASSWORD:-}
+    volumes:
+      - ${RACINES_DATA_DIR}:/data             # état de l'appli : sessions, reglages.json, bascule/ (instantanés bruts)
+
+  grampsweb:
+    image: ghcr.io/gramps-project/grampsweb:${GRAMPSWEB_VERSION:-v26.11.0}
+    container_name: grampsweb
+    restart: unless-stopped
+    ports:
+      - "${SECOURS_ECOUTE:-127.0.0.1}:8127:5000"          # Tailscale seul (https://<NAS>:9127) ; SECOURS_ECOUTE=0.0.0.0 : aussi en local
+    environment:
+      GRAMPSWEB_TREE: "Racines"                            # créé vide au premier démarrage
+      GRAMPSWEB_BASE_URL: ${GRAMPSWEB_BASE_URL}            # https://<NAS>:9127 (nom ….ts.net complet)
+      GRAMPSWEB_SECRET_KEY: ${GRAMPSWEB_SECRET_KEY}        # la changer ferme toutes les sessions et révoque les jetons
+      GRAMPSWEB_CELERY_CONFIG__broker_url: "redis://grampsweb_redis:6379/0"
+      GRAMPSWEB_CELERY_CONFIG__result_backend: "redis://grampsweb_redis:6379/0"
+      GRAMPSWEB_RATELIMIT_STORAGE_URI: "redis://grampsweb_redis:6379/1"
+      GUNICORN_NUM_WORKERS: 1
+      TZ: Europe/Paris
+    depends_on:
+      - grampsweb_redis
+    volumes:
+      - ${DOCKER_ROOT}/grampsweb/users:/app/users
+      - ${DOCKER_ROOT}/grampsweb/index:/app/indexdir
+      - ${DOCKER_ROOT}/grampsweb/thumbnail_cache:/app/thumbnail_cache
+      - ${DOCKER_ROOT}/grampsweb/cache:/app/cache
+      - ${DOCKER_ROOT}/grampsweb/secret:/app/secret
+      - ${DOCKER_ROOT}/grampsweb/grampsdb:/root/.gramps/grampsdb
+      - ${DOCKER_ROOT}/grampsweb/media:/app/media
+      - ${DOCKER_ROOT}/grampsweb/tmp:/tmp
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"     # version fixe : la base de Gramps change de forme aux mises à jour
+
+  grampsweb_celery:
+    image: ghcr.io/gramps-project/grampsweb:${GRAMPSWEB_VERSION:-v26.11.0}
+    container_name: grampsweb_celery
+    restart: unless-stopped
+    command: celery -A gramps_webapi.celery worker --loglevel=INFO --concurrency=1
+    environment:
+      GRAMPSWEB_TREE: "Racines"
+      GRAMPSWEB_BASE_URL: ${GRAMPSWEB_BASE_URL}
+      GRAMPSWEB_SECRET_KEY: ${GRAMPSWEB_SECRET_KEY}
+      GRAMPSWEB_CELERY_CONFIG__broker_url: "redis://grampsweb_redis:6379/0"
+      GRAMPSWEB_CELERY_CONFIG__result_backend: "redis://grampsweb_redis:6379/0"
+      GRAMPSWEB_RATELIMIT_STORAGE_URI: "redis://grampsweb_redis:6379/1"
+      TZ: Europe/Paris
+    depends_on:
+      - grampsweb
+      - grampsweb_redis
+    volumes:
+      - ${DOCKER_ROOT}/grampsweb/users:/app/users
+      - ${DOCKER_ROOT}/grampsweb/index:/app/indexdir
+      - ${DOCKER_ROOT}/grampsweb/thumbnail_cache:/app/thumbnail_cache
+      - ${DOCKER_ROOT}/grampsweb/cache:/app/cache
+      - ${DOCKER_ROOT}/grampsweb/secret:/app/secret
+      - ${DOCKER_ROOT}/grampsweb/grampsdb:/root/.gramps/grampsdb
+      - ${DOCKER_ROOT}/grampsweb/media:/app/media
+      - ${DOCKER_ROOT}/grampsweb/tmp:/tmp
+    labels:
+      - "com.centurylinklabs.watchtower.enable=false"
+
+  grampsweb_redis:
+    image: docker.io/valkey/valkey:8-alpine
+    container_name: grampsweb_redis
+    restart: unless-stopped
