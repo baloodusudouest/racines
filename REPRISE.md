@@ -3,7 +3,9 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
-## État (12/12/2026) — 0.1.0 : tranche 1, outils de bascule
+## État (12/12/2026) — 0.1.1 : tranche 1, outils de bascule
+
+- 0.1.1 : déployé une première fois sur le NAS (0.1.0) ; fiches Connexion en 401 car l'essai était sans compte → vrais essais avec les comptes (`app/bascule/essais.py`).
 
 - Fait : commande `python -m app.bascule` (instantane, essai, ecrire, comparer), écran Bascule, tests sans réseau.
 - Règles de traduction (conseil, point 3) dans `app/bascule/traduction.py` : un parent seul → famille d'un parent ;

@@ -190,3 +190,22 @@ def test_jeton_expire_redemande_une_fois():
 def test_lecture_seule_du_client():
     with pytest.raises(LectureSeule):
         client_gramps(FauxGramps(), lecture_seule=True).ajouter([])
+
+
+# ------------------------------------------------------------ 0.1.1 : essais des fiches Connexion, avec les comptes
+
+def test_essais_connexion_avec_les_comptes():
+    from app.bascule import essais
+    ok, message = essais.essai_treemich(lecteur(FauxTreemich()))
+    assert ok and "accepté" in message
+    ok, message = essais.essai_gramps(client_gramps(FauxGramps()))
+    assert ok and "API 3.27.0" in message and "0 personne" in message
+
+
+def test_essai_gramps_mauvais_mot_de_passe():
+    from app.bascule import essais
+
+    def refuse(requete):
+        return httpx.Response(401) if requete.url.path == "/api/token/" else httpx.Response(200, json={})
+    with pytest.raises(RuntimeError, match="refuse la connexion"):
+        essais.essai_gramps(client_gramps(refuse))

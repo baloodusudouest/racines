@@ -124,13 +124,19 @@ SERVICES.ajouter(
     regle=lambda: bool(maison.jeton_a_envoyer()), reglage="MAISON_JETON",
     essai=lambda: maison.essai_http(maison.adresse_anneau()),
 )
+def _essai_bascule(quoi: str):
+    from .bascule import __main__ as bascule
+    from .bascule import essais
+    return essais.essai_treemich(bascule.treemich()) if quoi == "treemich" else essais.essai_gramps(bascule.gramps())
+
+
 SERVICES.ajouter(
     "treemich", "Treemich", genre="exterieur", cible=None,
     lit="Tout l'arbre (personnes, liens, dates), pendant la bascule seulement.",
     ecrit="Rien, jamais.",
     regle=lambda: bool(os.environ.get("RACINES_TREEMICH_EMAIL") and os.environ.get("RACINES_TREEMICH_PASSWORD")),
     reglage="RACINES_TREEMICH_EMAIL, RACINES_TREEMICH_PASSWORD",
-    essai=lambda: maison.essai_http(os.environ.get("RACINES_TREEMICH_URL", "http://treemich-api:4000"), "/"),
+    essai=lambda: _essai_bascule("treemich"),   # 0.1.1 : avec le compte (un GET sans compte répondait 401)
 )
 SERVICES.ajouter(
     "gramps", "Gramps Web", genre="exterieur", cible=None,
@@ -138,7 +144,7 @@ SERVICES.ajouter(
     ecrit="L'arbre entier, une seule fois, dans un Gramps vide (commande de bascule).",
     regle=lambda: bool(os.environ.get("RACINES_GRAMPS_PASSWORD")),
     reglage="RACINES_GRAMPS_URL, RACINES_GRAMPS_UTILISATEUR, RACINES_GRAMPS_PASSWORD",
-    essai=lambda: maison.essai_http(os.environ.get("RACINES_GRAMPS_URL", "http://grampsweb:5000"), "/api/metadata/"),
+    essai=lambda: _essai_bascule("gramps"),
 )
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier (la garde ne voit pas ces deux routes).
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))

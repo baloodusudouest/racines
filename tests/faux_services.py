@@ -139,6 +139,9 @@ class FauxGramps:
             return httpx.Response(200, json={"access_token": f"jeton-{self.jetons}", "refresh_token": "x"})
         if not requete.headers.get("authorization", "").startswith("Bearer jeton-"):
             return httpx.Response(401)
+        if chemin == "/api/metadata/" and requete.method == "GET":
+            return httpx.Response(200, json={"gramps": {"version": "6.0.6"}, "gramps_webapi": {"version": "3.27.0"},
+                                             "object_counts": {"people": len(self.objets["people"])}})
         if chemin == "/api/objects/" and requete.method == "POST":
             recus = json.loads(requete.content)
             for o in recus:

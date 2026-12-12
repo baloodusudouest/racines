@@ -1,5 +1,12 @@
 # Journal des versions — Racines
 
+## 0.1.1 — 12/12/2026 — fiches Connexion : vrais essais avec les comptes
+
+- Sur le NAS, Treemich et Gramps Web s'affichaient « Ne répond pas » (HTTP 401) : l'essai faisait un GET sans compte.
+  Désormais (`app/bascule/essais.py`) : Treemich = connexion du compte de carnet (rien d'écrit) ; Gramps Web = jeton du
+  compte « racines » puis `GET /api/metadata/` (versions de Gramps et de l'API, nombre de personnes).
+- Un mot de passe faux s'affiche clairement (« Gramps Web refuse la connexion (401) : vérifie le compte de Racines »).
+
 ## 0.1.0 — 12/12/2026 — tranche 1 : outils de bascule Treemich → Gramps Web
 
 - Départ du socle 0.13.0 (pages de démonstration, Paperless et graphiques retirés).
