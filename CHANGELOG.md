@@ -1,5 +1,14 @@
 # Journal des versions — Racines
 
+## 0.3.2 — 13/12/2026 — demi-frères et sœurs, « aussi l'enfant de… ? »
+
+- Demande de Julien : la fiche montre d'elle-même les **demi-frères et sœurs** (enfants d'une autre famille d'un de
+  ses parents), avec « demi-frère par … » ; rien n'est écrit dans Gramps.
+- **Suggestion « X est-il aussi l'enfant de C ? »** : un enfant dont P est le seul parent écrit, alors que P est en
+  couple avec C. Visible sur la fiche de l'enfant, de P et de C ; « Oui, relier » fait passer l'enfant dans la famille
+  du couple (geste annulable) ; « Non » l'écarte pour de bon (gardé dans `journal.sqlite`). `GET /api/suggestions`
+  rend la liste de tout l'arbre pour la future tuile À traiter.
+
 ## 0.3.1 — 13/12/2026 — « Gramps Web a changé deux fois » sur chaque geste
 
 - Vu sur la vraie installation (ajout d'un enfant) : chaque `PUT` répondait 412. Selon la version de gramps-web-api,

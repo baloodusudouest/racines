@@ -25,6 +25,8 @@ class Journal:
                 id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT NOT NULL, libelle TEXT NOT NULL,
                 personne TEXT NOT NULL DEFAULT '', transactions TEXT NOT NULL, etat TEXT NOT NULL,
                 annule_le TEXT NOT NULL DEFAULT '')""")
+            # 0.3.2 : suggestions écartées par Julien (« Non ») : ne reviennent plus
+            c.execute("CREATE TABLE IF NOT EXISTS suggestions_ecartees (cle TEXT PRIMARY KEY, quand TEXT NOT NULL)")
 
     def _connexion(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.chemin)
@@ -63,3 +65,12 @@ class Journal:
             c.execute("UPDATE gestes SET etat = ?, annule_le = ? WHERE id = ?",
                       (etat, datetime.now().astimezone().isoformat(timespec="seconds") if etat == ANNULE else "",
                        ident))
+
+    def ecarter(self, cle: str) -> None:
+        with self._verrou, self._connexion() as c:
+            c.execute("INSERT OR IGNORE INTO suggestions_ecartees (cle, quand) VALUES (?, ?)",
+                      (cle, datetime.now().astimezone().isoformat(timespec="seconds")))
+
+    def ecartees(self) -> set[str]:
+        with self._connexion() as c:
+            return {r[0] for r in c.execute("SELECT cle FROM suggestions_ecartees")}

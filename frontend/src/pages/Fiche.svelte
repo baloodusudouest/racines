@@ -54,8 +54,8 @@
   function apres(r) {
     montrer(r)
     message = ''
-    if (r.fiche) f = r.fiche
-    else lire()
+    if (r.fiche && r.fiche.poignee === poignee) f = r.fiche
+    else lire()                 // le geste a rendu la fiche d'une autre personne (suggestion acceptée) : relire
   }
 
   async function geste(appel) {
@@ -103,6 +103,20 @@
     e.preventDefault()
     const corps = { personne: poignee, mariage: couple.mariage, divorce: couple.divorce }
     if (await geste(() => api.put(`/api/familles/${couple.famille}/couple`, corps))) couple = null
+  }
+
+  // 0.3.2 : « Aussi l'enfant de C ? »
+  async function accepter(s) {
+    await geste(() => api.post('/api/suggestions/accepter', { enfant: s.enfant, depuis: s.depuis, vers: s.vers }))
+  }
+
+  async function ecarter(s) {
+    try {
+      await api.post('/api/suggestions/ecarter', { cle: s.cle })
+      f.suggestions = f.suggestions.filter((x) => x.cle !== s.cle)
+    } catch (err) {
+      message = err.message
+    }
   }
 
   async function ouvrirSuppression() {
@@ -190,6 +204,21 @@
     <!-- Liens -->
     <section class="flex min-w-0 flex-col gap-5 rounded-2xl border bg-card p-4 md:p-5" aria-labelledby="titre-liens">
       <h2 id="titre-liens" class="text-lg font-semibold">Liens</h2>
+      {#if f.suggestions?.length}
+        <div class="flex min-w-0 flex-col gap-2" role="region" aria-label="Suggestions">
+          <h3 class="etiquette">Suggestions</h3>
+          {#each f.suggestions as s (s.cle)}
+            <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-primary/40 px-3 py-2">
+              <p class="text-sm">{s.texte}</p>
+              <p class="text-xs text-muted-foreground">{s.detail}</p>
+              <div class="flex flex-wrap gap-2">
+                <Button variant="outline" class="h-10" disabled={attente || lectureSeule} onclick={() => accepter(s)}>Oui, relier</Button>
+                <Button variant="ghost" class="h-10" disabled={attente} onclick={() => ecarter(s)}>Non</Button>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
       {#each groupes as g}
         <div class="flex min-w-0 flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
@@ -214,6 +243,7 @@
                         {#if g.type === 'conjoint'}{vie(p) ? ' · ' : ''}{p.en_couple ? 'en couple' : 'parents ensemble'}{/if}
                         {#if g.type === 'enfant' && p.avec}{vie(p) ? ' · ' : ''}avec {p.avec}{/if}
                         {#if g.type === 'frere' && !p.par_les_parents}{vie(p) ? ' · ' : ''}sans parents écrits{/if}
+                        {#if g.type === 'frere' && p.demi_par}{vie(p) ? ' · ' : ''}demi-{p.genre === 'femme' ? 'sœur' : 'frère'} par {p.demi_par}{/if}
                       </span>
                     </a>
                     <div class="flex shrink-0 gap-1">

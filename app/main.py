@@ -326,8 +326,14 @@ def fiche(h: str):
     arbre = _arbre()
     if h not in arbre.personnes:
         raise HTTPException(404, "Cette personne n'est pas (ou plus) dans l'arbre.")
+    return _completer(arbre, h)
+
+
+def _completer(arbre: Arbre, h: str) -> dict:
     f = arbre.fiche(h)
     f["lien_gramps"] = _lien_gramps(f["gramps_id"])
+    ecartees = _atelier().journal.ecartees()
+    f["suggestions"] = [s for s in f["suggestions"] if s["cle"] not in ecartees]
     return f
 
 
@@ -335,7 +341,7 @@ def _avec_fiche(resultat: dict) -> dict:
     h = resultat.get("poignee")
     arbre = _arbre()
     if h and h in arbre.personnes:
-        resultat["fiche"] = {**arbre.fiche(h), "lien_gramps": _lien_gramps(arbre.personnes[h].get("gramps_id", ""))}
+        resultat["fiche"] = _completer(arbre, h)
     return resultat
 
 
@@ -374,6 +380,27 @@ def delier(h: str, corps: dict = Body(...)):
     exiger_ecriture("Gramps")
     return _avec_fiche(_atelier().delier(h, str(corps.get("type", "")), str(corps.get("autre", "")),
                                          famille=corps.get("famille")))
+
+
+@app.post("/api/suggestions/accepter")
+def accepter_suggestion(corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().rattacher(str(corps.get("enfant", "")), str(corps.get("depuis", "")),
+                                            str(corps.get("vers", ""))))
+
+
+@app.post("/api/suggestions/ecarter")
+def ecarter_suggestion(corps: dict = Body(...)):
+    """« Non » : la suggestion ne revient plus (gardée dans le dossier de données, pas dans Gramps)."""
+    _atelier().journal.ecarter(str(corps.get("cle", "")))
+    return {"ok": True}
+
+
+@app.get("/api/suggestions")
+def suggestions():
+    """Toutes les suggestions de l'arbre, sauf celles écartées (la tuile À traiter de la tranche 4 les reprendra)."""
+    ecartees = _atelier().journal.ecartees()
+    return {"suggestions": [s for s in _arbre().suggestions() if s["cle"] not in ecartees]}
 
 
 @app.put("/api/familles/{f}/couple")

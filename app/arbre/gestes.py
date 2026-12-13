@@ -568,6 +568,28 @@ class Atelier:
                    lambda o: o.update(child_ref_list=[r for r in o.get("child_ref_list") or [] if r.get("ref") != s]))
         self._nettoyer(ex, [f["handle"] for f in communes])
 
+    # ---------------------------------------------------------------- suggestion acceptée (0.3.2)
+    def rattacher(self, enfant: str, depuis: str, vers: str) -> dict:
+        """« Aussi l'enfant de C ? » : l'enfant quitte la famille où P est seul parent et entre dans celle du couple."""
+        def calcul(arbre: Arbre, ex: Execution) -> str:
+            f, g = arbre.familles.get(depuis), arbre.familles.get(vers)
+            if not f or not g or enfant not in arbre.enfants_de_famille(f) or enfant in arbre.enfants_de_famille(g):
+                raise Refus("Cette suggestion ne convient plus (l'arbre a changé) : la fiche va se relire.")
+            if len(arbre.parents_de_famille(f)) != 1 or arbre.parents_de_famille(f)[0] not in \
+                    arbre.parents_de_famille(g):
+                raise Refus("Cette suggestion ne convient plus (l'arbre a changé) : la fiche va se relire.")
+            ex.maj("families", vers,
+                   lambda o: o.setdefault("child_ref_list", []).append({"_class": "ChildRef", "ref": enfant}))
+            ex.maj("families", depuis, lambda o: o.update(
+                child_ref_list=[r for r in o.get("child_ref_list") or [] if r.get("ref") != enfant]))
+            self._nettoyer(ex, [depuis])
+            return enfant
+        arbre = Arbre.lire(self.g)
+        g = arbre.familles.get(vers) or {}
+        autres = [arbre.nom(x) for x in arbre.parents_de_famille(g)]
+        nom = arbre.nom(enfant) if enfant in arbre.personnes else "Une personne"
+        return self.jouer(f"{nom} : aussi l'enfant de {' et '.join(autres) or 'un couple'}", enfant, calcul)
+
     # ---------------------------------------------------------------- couple
     def couple(self, famille: str, d: dict) -> dict:
         def calcul(arbre: Arbre, ex: Execution) -> str | None:

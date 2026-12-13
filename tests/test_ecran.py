@@ -197,3 +197,20 @@ def test_geste_puis_annuler_depuis_le_bandeau(navigateur, adresse):
     sans_debordement(page)
     assert erreurs == []
     page.close()
+
+
+def test_032_suggestion_et_demi_freres(navigateur, adresse):
+    from app import main
+    a = main._atelier()
+    a.lier("ph", "parent", cible="pa", famille="nouvelle")
+    a.delier("pa", "conjoint", "pb")
+    a.lier("pa", "conjoint", cible="po")
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "personne/po")
+    page.get_by_role("region", name="Suggestions").wait_for()
+    page.get_by_role("button", name="Oui, relier").click()
+    page.get_by_role("region", name="Suggestions").wait_for(state="detached")
+    page.goto(adresse + "/#/personne/ph")
+    page.get_by_text("demi-sœur par Armand ORME").first.wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()

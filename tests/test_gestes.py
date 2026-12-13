@@ -148,7 +148,9 @@ def test_ajout_d_un_parent_qui_toucherait_d_autres_enfants_demande(atelier, mem)
     assert mem.instantane() == avant                         # question posée AVANT toute écriture
     atelier.lier("ph", "parent", cible="pa", famille="nouvelle")
     assert noms(fiche(mem, "ph")["parents"]) == ["Armand ORME", "Gaëlle FRÊNE"]
-    assert noms(fiche(mem, "ph")["freres"]) == ["Iris FRÊNE"]
+    freres = fiche(mem, "ph")["freres"]
+    assert [x["nom"] for x in freres if not x["demi_par"]] == ["Iris FRÊNE"]
+    assert sorted(x["nom"] for x in freres if x["demi_par"]) == ["Camille ORME", "Denis ORME"]     # 0.3.2
 
 
 def test_jamais_de_parent_dans_une_famille_sans_parents(atelier, mem):
@@ -397,3 +399,45 @@ def test_031_vraie_modification_a_cote_toujours_vue(atelier, mem, monkeypatch):
     atelier.lier("ph", "parent", cible="pa")
     assert mem.objets["Family"]["fg"]["type"] == "Married"          # l'écriture d'à côté est gardée
     assert noms(fiche(mem, "ph")["parents"]) == ["Armand ORME", "Gaëlle FRÊNE"]
+
+
+# ------------------------------------------------------------------ 0.3.2 : demi-frères, « aussi l'enfant de C ? »
+def test_032_demi_freres_montres_sans_rien_ecrire(atelier, mem):
+    atelier.lier("pa", "conjoint", cible="po")
+    atelier.lier("pa", "enfant", nouvelle={"prenoms": "Fanny", "nom": "ORME"}, famille=[
+        f for f in fiche(mem, "pa")["familles_comme_parent"] if "Olga" in f["libelle"]][0]["famille"])
+    ecritures = len(mem.ecritures())
+    f = fiche(mem, "pc")
+    demi = [x for x in f["freres"] if x["demi_par"]]
+    assert [x["nom"] for x in demi] == ["Fanny ORME"] and demi[0]["demi_par"] == "Armand ORME"
+    assert len(mem.ecritures()) == ecritures
+
+
+def test_032_aussi_l_enfant_du_conjoint(atelier, mem):
+    atelier.lier("ph", "parent", cible="pa", famille="nouvelle")       # Hugo : Armand seul dans une autre famille
+    atelier.supprimer("pg", "Gaëlle FRÊNE")
+    atelier.delier("pa", "conjoint", "pb")
+    atelier.lier("pa", "conjoint", cible="po")                         # Armand en couple avec Olga
+    s = arbre(mem).suggestions()
+    assert [(x["enfant"], x["conjoint"]) for x in s] == [("ph", "po")]
+    assert fiche(mem, "po")["suggestions"] and fiche(mem, "ph")["suggestions"] and fiche(mem, "pa")["suggestions"]
+    avant = mem.instantane()
+    r = atelier.rattacher(s[0]["enfant"], s[0]["depuis"], s[0]["vers"])
+    assert noms(fiche(mem, "ph")["parents"]) == ["Armand ORME", "Olga CYPRÈS"]
+    assert s[0]["depuis"] not in mem.objets["Family"]                 # famille d'un seul parent vidée, supprimée
+    assert arbre(mem).suggestions() == []
+    atelier.annuler(r["geste"])
+    assert mem.instantane() == avant
+    with pytest.raises(Refus, match="ne convient plus"):
+        atelier.rattacher("ph", s[0]["vers"], s[0]["depuis"])
+
+
+def test_032_ecarter_une_suggestion(api, mem):
+    api.post("/api/personnes/ph/liens", json={"type": "parent", "cible": "pa", "famille": "nouvelle"})
+    api.post("/api/personnes/pa/liens/retirer", json={"type": "conjoint", "autre": "pb"})
+    api.post("/api/personnes/pa/liens", json={"type": "conjoint", "cible": "po"})
+    s = api.get("/api/personnes/po").json()["suggestions"]
+    assert len(s) == 1
+    api.post("/api/suggestions/ecarter", json={"cle": s[0]["cle"]})
+    assert api.get("/api/personnes/po").json()["suggestions"] == []
+    assert api.get("/api/suggestions").json()["suggestions"] == []

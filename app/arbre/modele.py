@@ -141,7 +141,19 @@ class Arbre:
                 if e != h and e not in vus_freres and e in self.personnes:
                     vus_freres.add(e)
                     freres.append({**self.resume(e), "famille": f["handle"],
-                                   "par_les_parents": bool(self.parents_de_famille(f))})
+                                   "par_les_parents": bool(self.parents_de_famille(f)), "demi_par": ""})
+        # 0.3.2 (choix de Julien) : demi-frères et sœurs montrés d'eux-mêmes — enfants d'une AUTRE famille d'un de
+        # ses parents. Rien n'est écrit : le parent commun suffit.
+        for f in self.familles_de_parents(h):
+            for q in self.parents_de_famille(f):
+                for g in self.familles_comme_parent(q):
+                    if g["handle"] == f["handle"]:
+                        continue
+                    for e in self.enfants_de_famille(g):
+                        if e != h and e not in vus_freres and e in self.personnes:
+                            vus_freres.add(e)
+                            freres.append({**self.resume(e), "famille": g["handle"], "par_les_parents": True,
+                                           "demi_par": self.nom(q)})
         for f in self.familles_comme_parent(h):
             autre = [q for q in self.parents_de_famille(f) if q != h]
             type_ = texte_type(f.get("type"))
@@ -167,7 +179,34 @@ class Arbre:
             "parents": parents, "conjoints": conjoints, "enfants": enfants, "freres": freres,
             "familles_comme_parent": [{"famille": f["handle"], "libelle": self.libelle_famille(f, h)}
                                       for f in self.familles_comme_parent(h)],
+            "suggestions": [s for s in self.suggestions() if h in (s["enfant"], s["parent"], s["conjoint"])],
         }
+
+    # ------------------------------------------------------------ suggestions (0.3.2)
+    def suggestions(self) -> list[dict]:
+        """« Aussi l'enfant de C ? » : un enfant d'une famille où P est SEUL parent, alors que P est en couple
+        (« Married ») avec C dans une autre famille. Accepter fait passer l'enfant dans la famille du couple.
+        Liste de tout l'arbre (la tuile À traiter de la tranche 4 la reprendra)."""
+        sortie = []
+        for f in self.familles.values():
+            parents = self.parents_de_famille(f)
+            if len(parents) != 1:
+                continue
+            p = parents[0]
+            for g in self.familles_comme_parent(p):
+                autres = [c for c in self.parents_de_famille(g) if c != p]
+                if g["handle"] == f["handle"] or texte_type(g.get("type")) != "Married" or not autres:
+                    continue
+                c = autres[0]
+                for e in self.enfants_de_famille(f):
+                    if e not in self.personnes or e in self.enfants_de_famille(g) or c not in self.personnes:
+                        continue
+                    sortie.append({"cle": f"{e}|{f['handle']}|{g['handle']}", "enfant": e, "parent": p,
+                                   "conjoint": c, "depuis": f["handle"], "vers": g["handle"],
+                                   "texte": f"{self.nom(e)} est-il aussi l'enfant de {self.nom(c)} ?",
+                                   "detail": f"{self.nom(p)} et {self.nom(c)} sont en couple ; {self.nom(e)} n'a que "
+                                             f"{self.nom(p)} comme parent écrit."})
+        return sortie
 
     def trouver_lieu(self, nom: str) -> str | None:
         cible = sans_accents(nom)
