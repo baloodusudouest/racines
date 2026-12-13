@@ -28,6 +28,7 @@ services:
       - RACINES_GRAMPS_URL=http://grampsweb:5000
       - RACINES_GRAMPS_UTILISATEUR=racines
       - RACINES_GRAMPS_PASSWORD=${RACINES_GRAMPS_PASSWORD:-}
+      - RACINES_GRAMPS_LIEN=${GRAMPSWEB_BASE_URL:-}        # 0.3.0 : bouton « Ouvrir dans Gramps » (vide = caché)
     volumes:
       - ${RACINES_DATA_DIR}:/data             # état de l'appli : sessions, reglages.json, bascule/ (instantanés bruts)
 

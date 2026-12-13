@@ -65,10 +65,18 @@ def _poignee(valeur: str | None) -> str:
 
 
 def _date(ev_el) -> dict:
+    """Date d'un événement du fichier : <dateval val=…> ; 0.3.0 : aussi <daterange> / <datespan> (« entre … et … »,
+    « de … à … », que Racines écrit depuis la tranche 2), lus par leur début comme le fait la comparaison."""
     d = _premier(ev_el, "dateval")
+    cle = "val"
+    if d is None:
+        d = _premier(ev_el, "daterange")          # un élément sans enfant est « faux » : pas de « or » ici
+        if d is None:
+            d = _premier(ev_el, "datespan")
+        cle = "start"
     if d is None:
         return {"dateval": [0, 0, 0, False]}
-    morceaux = (d.get("val") or "").split("-")
+    morceaux = (d.get(cle) or "").split("-")
     nombres = []
     for m in morceaux[:3]:
         try:
@@ -136,17 +144,13 @@ def _mots(ecart: str) -> str:
 
 
 def comparer_fichier(chemin: Path, g: Gramps) -> dict:
-    en_ligne, sans_id_l = faits_gramps(g.liste("people"), g.liste("families"), g.liste("events"))
+    """0.3.0 : comparaison par POIGNÉE de Gramps (le fichier les garde) : les personnes ajoutées par Racines depuis la
+    bascule, sans attribut « treemich », sont comparées comme les autres, liens compris."""
+    en_ligne, _ = faits_gramps(g.liste("people"), g.liste("families"), g.liste("events"), par_poignee=True)
     p, f, e = lire_xml(chemin)
-    fichier, sans_id_f = faits_gramps(p, f, e)
+    fichier, _ = faits_gramps(p, f, e, par_poignee=True)
     c = comparer(en_ligne, fichier)
-    # personnes sans attribut « treemich » (ajoutées dans Gramps après la bascule) : comptées des deux côtés
-    if len(sans_id_l) != len(sans_id_f):
-        c["ecarts"].append(f"Personnes ajoutées après la bascule : {len(sans_id_l)} en ligne, "
-                           f"{len(sans_id_f)} dans la sauvegarde.")
-        c["equivalent"] = False
     c["ecarts"] = [_mots(x) for x in c["ecarts"]]
-    c["comptes"]["personnes_ajoutees_apres_bascule"] = [len(sans_id_l), len(sans_id_f)]
     return c
 
 

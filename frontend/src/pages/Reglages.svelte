@@ -9,6 +9,7 @@
   import { onMount } from 'svelte'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
+  import { annuler } from '$lib/gestes.svelte.js'
 
   let { session, deconnecter } = $props()
 
@@ -119,7 +120,26 @@
 
   const jour = (le) => new Date(le + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
 
+  // Tranche 2 : journal des gestes écrits dans Gramps, chacun avec Annuler (refusé si un objet a changé depuis)
+  let gestes = $state(null)
+  let messageJournal = $state('')
+  async function lireJournal() {
+    try { gestes = (await api.get('/api/journal')).gestes } catch (err) { messageJournal = err.message; gestes = [] }
+  }
+  async function annulerGeste(g) {
+    messageJournal = ''
+    try {
+      const r = await annuler(g.id)
+      messageJournal = 'Annulé : ' + r.libelle
+    } catch (err) {
+      messageJournal = err.message
+    }
+    lireJournal()
+  }
+  const quand = (iso) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+
   onMount(() => {
+    lireJournal()
     lireReglages()
     lireDates()
     lireDonnees()
@@ -132,6 +152,33 @@
 </header>
 
 <div class="grid gap-3 md:grid-cols-2 md:gap-4">
+  <section class="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-5 md:col-span-2" aria-label="Journal des gestes">
+    <div>
+      <h2 class="text-lg font-semibold">Journal des gestes</h2>
+      <p class="mt-1 text-sm text-muted-foreground">Ce que Racines a écrit dans Gramps, le plus récent en haut. Annuler rétablit le geste entier, ou refuse si l'arbre a changé depuis.</p>
+    </div>
+    {#if gestes === null}
+      <p class="text-sm text-muted-foreground" role="status">Lecture du journal…</p>
+    {:else if gestes.length === 0}
+      <p class="text-sm text-muted-foreground">Aucun geste pour l'instant.</p>
+    {:else}
+      <ul class="flex flex-col divide-y rounded-xl border">
+        {#each gestes as g (g.id)}
+          <li class="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
+            <span class="min-w-0 flex-1">
+              <span class="block break-words">{g.libelle}</span>
+              <span class="block text-xs text-muted-foreground">{quand(g.quand)} · {g.etat}{g.etat === 'annulé' && g.annule_le ? ' le ' + quand(g.annule_le) : ''}</span>
+            </span>
+            {#if g.etat !== 'annulé'}
+              <Button variant="outline" class="h-10" disabled={session.lecture_seule} onclick={() => annulerGeste(g)}>Annuler</Button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if messageJournal}<p class="text-sm" role="status">{messageJournal}</p>{/if}
+  </section>
+
   <section class="flex min-w-0 flex-col gap-4 rounded-2xl border bg-card p-5" aria-label="Réglages">
     <div>
       <h2 class="text-lg font-semibold">Réglages</h2>

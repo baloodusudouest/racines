@@ -1,7 +1,8 @@
 """socle : squelette commun des applis (FastAPI + interface Svelte compilée).
 
 Routes : /health (publique), /api/session, /api/connexion, /api/deconnexion,
-/api/bascule (essai et rapport de la bascule Treemich → Gramps), /api/reglages et /api/restaurer (0.6.0),
+/api/bascule (essai et rapport de la bascule Treemich → Gramps),
+/api/personnes, /api/familles, /api/dates, /api/lieux, /api/journal (tranche 2 : fiche, liens, ajout, Annuler), /api/reglages et /api/restaurer (0.6.0),
 /externe/sauvegarde (jeton commun, pour l'Anneau), /api/maison/services et
 /api/maison/services/{id}/verifier (0.10.0, contrat 3 : session ou ANNEAU_CLE, voir maison.monter_services),
 puis l'interface.
@@ -23,6 +24,12 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 from . import __version__, maison, sauvegarde
+from .arbre import dates as dates_arbre
+from .arbre.gestes import Atelier, Choix, Refus
+from .arbre.gestes import LectureSeule as GesteEnLecture
+from .arbre.journal import Journal
+from .arbre.modele import Arbre, sans_accents
+from .bascule.gramps import ErreurGramps
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .config import APPLI, Config, charger
 
@@ -143,8 +150,9 @@ SERVICES.ajouter(
 )
 SERVICES.ajouter(
     "gramps", "Gramps Web", genre="exterieur", cible=None,
-    lit="L'arbre écrit, pour le comparer à celui de Treemich.",
-    ecrit="L'arbre entier, une seule fois, dans un Gramps vide (commande de bascule).",
+    lit="Tout l'arbre (personnes, familles, événements, lieux), à chaque écran ; la sauvegarde de nuit.",
+    ecrit="Chaque geste de Racines (ajouter, modifier, relier, retirer, supprimer, Annuler), au journal dans "
+          "Réglages ; l'arbre entier une seule fois à la bascule.",
     regle=lambda: bool(os.environ.get("RACINES_GRAMPS_PASSWORD")),
     reglage="RACINES_GRAMPS_URL, RACINES_GRAMPS_UTILISATEUR, RACINES_GRAMPS_PASSWORD",
     essai=lambda: _essai_bascule("gramps"),
@@ -248,6 +256,156 @@ def bascule():
         "sauvegarde": sauvegarde.derniere(cfg.data),
         "donnees_inscriptibles": _inscriptible(cfg.data),
     }
+
+
+# ================================================================ arbre (0.3.0, tranche 2)
+# Gramps fait foi : chaque écran relit l'arbre. Chaque geste passe par l'Atelier (verrou, ETag, journal, Annuler).
+
+def _gramps():
+    fabrique = ETAT.get("fabrique_gramps")          # les tests y mettent un faux Gramps
+    if fabrique:
+        return fabrique()
+    if "gramps" not in ETAT:
+        from .bascule import __main__ as commande
+        ETAT["gramps"] = commande.gramps()
+    return ETAT["gramps"]
+
+
+def _atelier() -> Atelier:
+    if "atelier" not in ETAT:
+        cfg: Config = ETAT["cfg"]
+        ETAT["atelier"] = Atelier(_gramps(), Journal(cfg.data / "journal.sqlite"), lecture_seule=cfg.lecture_seule)
+    return ETAT["atelier"]
+
+
+def _arbre() -> Arbre:
+    try:
+        return Arbre.lire(_atelier().g)
+    except ErreurGramps as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.exception_handler(Refus)
+async def _refus(_: Request, exc: Refus):
+    return JSONResponse({"detail": str(exc), "champ": exc.champ}, status_code=409)
+
+
+@app.exception_handler(Choix)
+async def _choix(_: Request, exc: Choix):
+    return JSONResponse({"choix": {"question": exc.question, "options": exc.options}})
+
+
+@app.exception_handler(GesteEnLecture)
+async def _geste_en_lecture(_: Request, exc: GesteEnLecture):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+@app.exception_handler(ErreurGramps)
+async def _erreur_gramps(_: Request, exc: ErreurGramps):
+    return JSONResponse({"detail": str(exc)}, status_code=503)
+
+
+def _lien_gramps(gramps_id: str) -> str:
+    base = os.environ.get("RACINES_GRAMPS_LIEN", "").rstrip("/")
+    return f"{base}/person/{gramps_id}" if base and gramps_id else ""
+
+
+@app.get("/api/personnes")
+def personnes(q: str = ""):
+    arbre = _arbre()
+    toutes = arbre.liste()
+    if q.strip():
+        mots = sans_accents(q).split()
+        toutes = [r for r in toutes if all(m in arbre.texte_recherche(r["poignee"]) for m in mots)]
+    recentes = sorted(arbre.liste(), key=lambda r: -r["change"])[:5] if not q.strip() else []
+    return {"personnes": toutes, "recentes": recentes, "total": len(arbre.personnes)}
+
+
+@app.get("/api/personnes/{h}")
+def fiche(h: str):
+    arbre = _arbre()
+    if h not in arbre.personnes:
+        raise HTTPException(404, "Cette personne n'est pas (ou plus) dans l'arbre.")
+    f = arbre.fiche(h)
+    f["lien_gramps"] = _lien_gramps(f["gramps_id"])
+    return f
+
+
+def _avec_fiche(resultat: dict) -> dict:
+    h = resultat.get("poignee")
+    arbre = _arbre()
+    if h and h in arbre.personnes:
+        resultat["fiche"] = {**arbre.fiche(h), "lien_gramps": _lien_gramps(arbre.personnes[h].get("gramps_id", ""))}
+    return resultat
+
+
+@app.post("/api/personnes")
+def creer_personne(corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().creer(corps))
+
+
+@app.put("/api/personnes/{h}")
+def modifier_personne(h: str, corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().modifier(h, corps))
+
+
+@app.get("/api/personnes/{h}/suppression")
+def bilan_suppression(h: str):
+    return _atelier().bilan_suppression(h)
+
+
+@app.post("/api/personnes/{h}/supprimer")
+def supprimer_personne(h: str, corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    return _atelier().supprimer(h, str(corps.get("confirmation", "")))
+
+
+@app.post("/api/personnes/{h}/liens")
+def lier(h: str, corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().lier(h, str(corps.get("type", "")), cible=corps.get("cible"),
+                                       nouvelle=corps.get("nouvelle"), famille=corps.get("famille")))
+
+
+@app.post("/api/personnes/{h}/liens/retirer")
+def delier(h: str, corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().delier(h, str(corps.get("type", "")), str(corps.get("autre", "")),
+                                         famille=corps.get("famille")))
+
+
+@app.put("/api/familles/{f}/couple")
+def couple(f: str, corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().couple(f, corps))
+
+
+@app.get("/api/dates")
+def comprendre_date(texte: str = ""):
+    try:
+        d = dates_arbre.comprendre(texte)
+    except dates_arbre.DateIncomprise as exc:
+        return {"ok": False, "message": str(exc)}
+    return {"ok": True, "compris": dates_arbre.afficher(d) if d else "", "vide": d is None}
+
+
+@app.get("/api/lieux")
+def lieux():
+    arbre = _arbre()
+    return {"lieux": sorted({arbre.nom_lieu(h) for h in arbre.lieux} - {""}, key=sans_accents)}
+
+
+@app.get("/api/journal")
+def journal_gestes():
+    return {"gestes": _atelier().journal.liste()}
+
+
+@app.post("/api/journal/{ident}/annuler")
+def annuler_geste(ident: int):
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().annuler(ident))
 
 
 # ================================================================ réglages (0.6.0)

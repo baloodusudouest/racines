@@ -3,7 +3,21 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
-## État (13/12/2026) — 0.2.2 : tranche 1, bascule et sauvegarde
+## État (13/12/2026) — 0.3.0 : tranche 2, fiche, liens, ajout, Annuler
+
+- Bascule faite le 13/12/2026 (00:20–01:00) : arbre dans Gramps Web, restauration jouée équivalente, carnet 3.16 lit
+  Gramps (`CARNET_ARBRE=gramps`). Treemich gelé ; porte de 7 jours jusqu'au 20/12/2026, puis retrait de Treemich.
+- 0.3.0 : écrans Personnes et Fiche, gestes (ajouter, modifier, relier, retirer, mariage / divorce, supprimer),
+  Annuler (bandeau + journal). Règles dans `docs/tranche-2.md` (cadrage de Julien + verdicts sur le rapport d'Ultron).
+  Code : `app/arbre/` (dates, modele, gestes, journal) ; client Gramps étendu dans `app/bascule/gramps.py` ; faux
+  Gramps de la tranche 2 : `tests/faux_gramps.py`.
+- **Jamais essayé sur la vraie installation (0.3.0)** : ETag / If-Match de bout en bout, `POST /transactions/?undo=true`
+  avec le compte Editor et son refus, DELETE d'une personne, `POST /objects/` avec une famille vers des personnes
+  existantes, gestes pendant que Julien édite dans Gramps Web, relecture par carnet après un geste (cache de 120 s),
+  lien « Ouvrir dans Gramps » (`/person/<gramps_id>`), dates à modificateur vues dans carnet / Sillage (« vers 1920 »
+  y devient 1920).
+
+## État précédent — 0.2.2 : tranche 1, bascule et sauvegarde
 
 - 0.2.2 : état de tâche Gramps illisible pendant `vider` (réponse non JSON) → on juge sur le résultat ; message de connexion refusée plus juste.
 
@@ -32,10 +46,9 @@ que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dan
 
 ## Prochaine étape
 
-1. Julien : Gramps Web + Racines dans la stack, compte « racines » (Editor) dans Gramps Web, puis
-   `instantane` et `essai` sur le vrai Treemich → relire l'écran Bascule (champs non repris, à vérifier).
-2. Tranche 1, suite : carnet 3.15 — carnet ne fait plus que lire l'arbre (écriture nocturne coupée avant la bascule),
-   client Gramps à la place de Treemich, migration des identifiants Treemich de sa base, propositions des invités de
-   Sillage gardées en file.
-3. Sauvegarde Gramps XML + restauration jouée sur une instance vide, avant `ecrire`.
-4. Gel de Treemich en lecture seule, `ecrire`, porte de Julien (7 jours de retour possible).
+1. Julien : déployer 0.3.0 ; essayer un geste sur une personne sans importance, puis l'Annuler ; vérifier le bouton
+   « Ouvrir dans Gramps ».
+2. 20/12/2026 : fin de la porte, retrait de Treemich de la stack (coffre : homelab yml, Ports, tuile, flux).
+3. Tranche 3 : arbre 2D de travail (glisser par appui long, chemin par boutons gardé), « Voir dans Sillage ».
+4. Tranche 4 : À traiter (visages Immich et fiches carnet hors arbre → ajout, doublons → fusion, incohérences,
+   désaccords de dates). Tranche 5 : métier, notes, Paperless, sources, photos.

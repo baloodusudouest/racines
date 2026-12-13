@@ -153,3 +153,21 @@ def test_message_de_connexion_dit_quel_compte():
     g = Gramps("http://g", "julien", "faux", transport=httpx.MockTransport(refuse))
     with pytest.raises(ErreurGramps, match="« julien ».*Invalid username or password"):
         g.est_vide()
+
+
+def test_03_dates_entre_et_personnes_sans_attribut_relues(tmp_path):
+    """0.3.0 : Racines écrit « entre … et … » (<daterange>) et des personnes sans attribut « treemich » ;
+    la sauvegarde les relit et les compare par poignée."""
+    from app.bascule.rapport import faits_gramps
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<database xmlns="http://gramps-project.org/xml/1.7.2/">
+  <events><event handle="_n1" id="E1"><type>Birth</type><daterange start="1920" stop="1925"/></event></events>
+  <people><person handle="_z1" id="I1"><gender>F</gender><name type="Birth Name"><first>Zoé</first></name>
+    <eventref hlink="_n1" role="Primary"/></person></people>
+  <families></families>
+</database>"""
+    (tmp_path / "f.gramps").write_text(xml)
+    personnes, familles, evenements = sauvegarde.lire_xml(tmp_path / "f.gramps")
+    faits, sans_id = faits_gramps(personnes, familles, evenements, par_poignee=True)
+    assert faits.personnes == {"z1"} and sans_id == []
+    assert faits.naissances["z1"] == (1920, 0, 0)

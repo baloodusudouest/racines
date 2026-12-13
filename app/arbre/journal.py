@@ -1,0 +1,65 @@
+"""Journal des gestes de Racines (tranche 2) : une petite base SQLite dans le dossier de données.
+
+Un geste (ajouter un parent, supprimer une personne…) = une ou plusieurs écritures dans Gramps ; chacune a rendu sa
+transaction (ancien et nouvel état des objets). Le journal garde le geste et TOUTES ses transactions, mises bout à bout
+dans l'ordre : Annuler les renvoie à Gramps en un seul envoi (POST /api/transactions/?undo=true), tout ou rien.
+Le journal contient des noms de l'arbre : il reste dans le dossier de données, jamais dans un dépôt.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from datetime import datetime
+from pathlib import Path
+
+FAIT, ANNULE, PARTIEL = "fait", "annulé", "partiel"
+
+
+class Journal:
+    def __init__(self, chemin: Path):
+        self.chemin = chemin
+        self._verrou = threading.Lock()
+        with self._connexion() as c:
+            c.execute("""CREATE TABLE IF NOT EXISTS gestes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT NOT NULL, libelle TEXT NOT NULL,
+                personne TEXT NOT NULL DEFAULT '', transactions TEXT NOT NULL, etat TEXT NOT NULL,
+                annule_le TEXT NOT NULL DEFAULT '')""")
+
+    def _connexion(self) -> sqlite3.Connection:
+        c = sqlite3.connect(self.chemin)
+        c.row_factory = sqlite3.Row
+        return c
+
+    def ajouter(self, libelle: str, personne: str, transactions: list[dict], etat: str = FAIT) -> int:
+        with self._verrou, self._connexion() as c:
+            cur = c.execute("INSERT INTO gestes (quand, libelle, personne, transactions, etat) VALUES (?, ?, ?, ?, ?)",
+                            (datetime.now().astimezone().isoformat(timespec="seconds"), libelle, personne or "",
+                             json.dumps(transactions), etat))
+            return int(cur.lastrowid)
+
+    def lire(self, ident: int) -> dict | None:
+        with self._connexion() as c:
+            r = c.execute("SELECT * FROM gestes WHERE id = ?", (ident,)).fetchone()
+        if not r:
+            return None
+        d = dict(r)
+        d["transactions"] = json.loads(d["transactions"])
+        return d
+
+    def liste(self, nombre: int = 50) -> list[dict]:
+        with self._connexion() as c:
+            lignes = c.execute("SELECT id, quand, libelle, personne, etat, annule_le, transactions FROM gestes "
+                               "ORDER BY id DESC LIMIT ?", (nombre,)).fetchall()
+        sortie = []
+        for r in lignes:
+            d = dict(r)
+            d["ecritures"] = len(json.loads(d.pop("transactions")))
+            sortie.append(d)
+        return sortie
+
+    def marquer(self, ident: int, etat: str) -> None:
+        with self._verrou, self._connexion() as c:
+            c.execute("UPDATE gestes SET etat = ?, annule_le = ? WHERE id = ?",
+                      (etat, datetime.now().astimezone().isoformat(timespec="seconds") if etat == ANNULE else "",
+                       ident))

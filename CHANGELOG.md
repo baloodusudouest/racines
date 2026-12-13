@@ -1,5 +1,29 @@
 # Journal des versions — Racines
 
+## 0.3.0 — 13/12/2026 — tranche 2 : fiche, liens, ajout, Annuler
+
+- **Personnes** (écran de travail en attendant l'arbre 2D) : les cinq dernières modifiées, tout l'arbre trié par nom,
+  recherche sans accents (prénom, nom, surnom, année), « Ajouter une personne ».
+- **Fiche** : identité (prénoms, nom, surnom, genre ; « autre » gardé), naissance et décès (date en texte + lieu),
+  liens (parents, conjoints avec mariage et divorce, enfants, frères et sœurs) ; + parent / + enfant / + conjoint /
+  + frère ou sœur (personne de l'arbre ou nouvelle) ; « Retirer » confirmé ; suppression confirmée en tapant le nom ;
+  « Ouvrir dans Gramps » (`RACINES_GRAMPS_LIEN`).
+- **Dates en texte** comprises : « 12/03/1921 », « mars 1921 », « vers 1920 », « avant / après 1950 »,
+  « entre 1920 et 1925 », « de 1920 à 1925 », « depuis / jusqu'à » ; ce qui est compris s'affiche sous le champ ;
+  un texte incompris n'écrit rien.
+- **Règles des liens** (docs/tranche-2.md, après l'épreuve d'Ultron) : retirer un parent garde l'autre ; jamais de
+  parent ajouté dans une famille sans parents ; question « dans quelle famille ? » posée avant toute écriture ;
+  co-parents → couple ; familles à un seul membre supprimées.
+- **Écritures sûres** : objet relu juste avant chaque écriture, `If-Match` (ETag fort exigé) ; 412 → ce qui est écrit
+  est défait, le geste recalculé une fois ; un geste raté au milieu est défait en un seul envoi.
+- **Annuler** : bandeau après chaque geste et journal dans Réglages (`journal.sqlite`) ; un geste = toutes ses
+  transactions renvoyées en UN `POST /api/transactions/?undo=true` (jamais `force`) : Gramps annule tout ou refuse
+  si un objet a changé depuis.
+- Sauvegarde de nuit : comparée par poignée de Gramps (les personnes ajoutées depuis la bascule comptent aussi) ;
+  dates « entre » / « de… à » (`<daterange>`, `<datespan>`) relues.
+- Tests : faux Gramps qui suit gramps-web-api (familles, ETag, 412, transactions, annulation refusée) ; 47 tests de
+  gestes ; écrans Personnes et Fiche sur PC, iPhone, 360 px, et un geste annulé depuis le bandeau.
+
 ## 0.2.2 — 13/12/2026 — état des tâches de Gramps illisible
 
 - Vu à la répétition de restauration (13/12/2026, 00:39) : pendant `vider`, `GET /api/tasks/<id>` a rendu une réponse

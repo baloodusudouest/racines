@@ -1,0 +1,368 @@
+"""Tranche 2 (0.3.0) : gestes sur l'arbre, leurs refus, leurs questions, et Annuler — sur un faux Gramps qui suit
+gramps-web-api (tests/faux_gramps.py). Arbre INVENTÉ."""
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from app.arbre import dates
+from app.arbre.gestes import Atelier, Choix, LectureSeule, Refus
+from app.arbre.journal import Journal
+from app.arbre.modele import Arbre
+from app.bascule.gramps import Gramps
+from tests.faux_gramps import GrampsMemoire, arbre_depart
+
+
+@pytest.fixture()
+def mem():
+    m = GrampsMemoire()
+    m.semer(arbre_depart())
+    return m
+
+
+def client(mem):
+    return Gramps("http://gramps", "racines", "secret", transport=httpx.MockTransport(mem))
+
+
+@pytest.fixture()
+def atelier(mem, tmp_path):
+    return Atelier(client(mem), Journal(tmp_path / "journal.sqlite"))
+
+
+def arbre(mem) -> Arbre:
+    return Arbre.lire(client(mem))
+
+
+def fiche(mem, h):
+    return arbre(mem).fiche(h)
+
+
+def noms(liste):
+    return sorted(x["nom"] for x in liste)
+
+
+# ------------------------------------------------------------------ dates
+@pytest.mark.parametrize("texte,attendu,modif", [
+    ("12/03/1921", "12 mars 1921", 0), ("1er mars 1921", "1er mars 1921", 0), ("mars 1921", "mars 1921", 0),
+    ("03/1921", "mars 1921", 0), ("1921", "1921", 0), ("vers 1920", "vers 1920", 3), ("env. 1920", "vers 1920", 3),
+    ("avant 1950", "avant 1950", 1), ("après le 2 mai 1950", "après 2 mai 1950", 2),
+    ("entre 1920 et 1925", "entre 1920 et 1925", 4), ("de 1920 à 1925", "de 1920 à 1925", 5),
+    ("depuis 1920", "depuis 1920", 7), ("jusqu'à 1925", "jusqu'à 1925", 8),
+])
+def test_dates_comprises_et_aller_retour(texte, attendu, modif):
+    d = dates.comprendre(texte)
+    assert d["modifier"] == modif
+    assert len(d["dateval"]) == (8 if modif in (4, 5) else 4)        # DATEVAL_MIN_LENGTH de gramps-web-api
+    assert dates.afficher(d) == attendu
+    assert dates.afficher(dates.comprendre(attendu)) == attendu
+
+
+@pytest.mark.parametrize("texte", ["31/02/1921", "13/1921", "printemps 1920", "entre 1925 et 1920", "demain"])
+def test_dates_incomprises_refusees(texte):
+    with pytest.raises(dates.DateIncomprise):
+        dates.comprendre(texte)
+
+
+def test_jour_julien_comme_gramps():
+    assert dates.comprendre("1er janvier 2000")["sortval"] == 2451545
+    assert dates.comprendre("")is None
+
+
+# ------------------------------------------------------------------ fiche
+def test_fiche_liens_tires_des_familles(mem):
+    f = fiche(mem, "pc")
+    assert noms(f["parents"]) == ["Armand ORME", "Berthe ORME"]
+    assert noms(f["freres"]) == ["Denis ORME"] and f["freres"][0]["par_les_parents"]
+    assert f["naissance_detail"]["date"] == "1966"
+    pa = fiche(mem, "pa")
+    assert noms(pa["conjoints"]) == ["Berthe ORME"] and pa["conjoints"][0]["en_couple"]
+    assert noms(pa["enfants"]) == ["Camille ORME", "Denis ORME"]
+    assert fiche(mem, "po")["liens_maison"] == {"Immich": "im-po"}
+    lea = fiche(mem, "pl")
+    assert noms(lea["freres"]) == ["Marc BOULEAU"] and not lea["freres"][0]["par_les_parents"]
+
+
+# ------------------------------------------------------------------ ajouter, modifier
+def test_creer_une_personne_avec_naissance_et_lieu(atelier, mem):
+    r = atelier.creer({"prenoms": "Zoé", "nom": "PIN", "genre": 0,
+                       "naissance": {"date": "vers 1950", "lieu": "villeneuve"}})
+    f = fiche(mem, r["poignee"])
+    assert f["nom"] == "Zoé PIN" and f["genre"] == "femme"
+    assert f["naissance_detail"] == {"date": "vers 1950", "lieu": "Villeneuve",
+                                     "evenement": f["naissance_detail"]["evenement"]}
+    assert len(mem.objets["Place"]) == 1                     # lieu existant repris (sans majuscules ni accents)
+    p = mem.objets["Person"][r["poignee"]]
+    assert p["birth_ref_index"] == 0                         # posé par Racines (POST /objects/ ne le calcule pas)
+    assert p["gramps_id"].startswith("I")
+
+
+def test_creer_refuse_sans_nom_ni_date_comprise(atelier, mem):
+    avant = mem.instantane()
+    with pytest.raises(Refus):
+        atelier.creer({"prenoms": "", "nom": ""})
+    with pytest.raises(Refus) as e:
+        atelier.creer({"prenoms": "Zoé", "naissance": {"date": "un jour"}})
+    assert e.value.champ == "naissance"
+    assert mem.instantane() == avant and not mem.ecritures()
+
+
+def test_modifier_identite_naissance_deces(atelier, mem):
+    atelier.modifier("pd", {"prenoms": "Denis Basile", "surnom": "Dédé", "naissance": {"date": "4 avril 1968",
+                            "lieu": "Agenville"}, "deces": {"date": "", "lieu": "", "decede": True}})
+    f = fiche(mem, "pd")
+    assert f["prenoms"] == "Denis Basile" and f["surnom"] == "Dédé"
+    assert f["naissance_detail"]["date"] == "4 avril 1968" and f["naissance_detail"]["lieu"] == "Agenville"
+    assert f["decede"] and f["deces_detail"]["date"] == ""
+    p = mem.objets["Person"]["pd"]
+    assert p["death_ref_index"] == 1                         # recalculé par Gramps au PUT
+    atelier.modifier("pd", {"deces": {"date": "", "lieu": "", "decede": False}})
+    assert not fiche(mem, "pd")["decede"]
+
+
+def test_genre_autre_garde(atelier, mem):
+    mem.modifier_a_cote("Person", "pg", gender=3)
+    atelier.modifier("pg", {"prenoms": "Gaëlle", "genre": 3})
+    assert mem.objets["Person"]["pg"]["gender"] == 3
+
+
+def test_modifier_sans_changement_n_ecrit_rien(atelier, mem):
+    r = atelier.modifier("pd", {"prenoms": "Denis", "nom": "ORME"})
+    assert r["geste"] is None and not mem.ecritures()
+
+
+# ------------------------------------------------------------------ relier
+def test_ajout_d_un_second_parent_entre_dans_la_famille(atelier, mem):
+    atelier.lier("ph", "parent", nouvelle={"prenoms": "Ivan", "nom": "FRÊNE", "genre": 1})
+    f = fiche(mem, "ph")
+    assert noms(f["parents"]) == ["Gaëlle FRÊNE", "Ivan FRÊNE"]
+    assert len(mem.objets["Family"]) == 3                    # même famille (Hugo y était le seul enfant)
+
+
+def test_ajout_d_un_parent_qui_toucherait_d_autres_enfants_demande(atelier, mem):
+    atelier.lier("pg", "enfant", nouvelle={"prenoms": "Iris", "nom": "FRÊNE"})
+    avant = mem.instantane()
+    with pytest.raises(Choix) as c:
+        atelier.lier("ph", "parent", cible="pa")
+    valeurs = [o["valeur"] for o in c.value.options]
+    assert valeurs == ["fg", "nouvelle"] and "Iris FRÊNE" in c.value.options[0]["libelle"]
+    assert mem.instantane() == avant                         # question posée AVANT toute écriture
+    atelier.lier("ph", "parent", cible="pa", famille="nouvelle")
+    assert noms(fiche(mem, "ph")["parents"]) == ["Armand ORME", "Gaëlle FRÊNE"]
+    assert noms(fiche(mem, "ph")["freres"]) == ["Iris FRÊNE"]
+
+
+def test_jamais_de_parent_dans_une_famille_sans_parents(atelier, mem):
+    atelier.lier("pl", "parent", cible="po")
+    f = fiche(mem, "pl")
+    assert noms(f["parents"]) == ["Olga CYPRÈS"]
+    assert "Olga CYPRÈS" not in noms(fiche(mem, "pm")["parents"])
+
+
+def test_deja_parent_refuse(atelier, mem):
+    with pytest.raises(Refus, match="déjà parent"):
+        atelier.lier("pc", "parent", cible="pa")
+
+
+def test_enfant_avec_une_seule_famille_puis_plusieurs(atelier, mem):
+    atelier.lier("pa", "enfant", nouvelle={"prenoms": "Élie", "nom": "ORME"})
+    e = next(x for x in fiche(mem, "pa")["enfants"] if x["nom"] == "Élie ORME")
+    assert noms(fiche(mem, e["poignee"])["parents"]) == ["Armand ORME", "Berthe ORME"]
+    atelier.lier("pa", "conjoint", cible="po")
+    with pytest.raises(Choix) as c:
+        atelier.lier("pa", "enfant", nouvelle={"prenoms": "Fanny", "nom": "ORME"})
+    assert len(c.value.options) == 3
+    fam = [o["valeur"] for o in c.value.options if "Olga" in o["libelle"]][0]
+    atelier.lier("pa", "enfant", nouvelle={"prenoms": "Fanny", "nom": "ORME"}, famille=fam)
+    fanny = next(x for x in fiche(mem, "pa")["enfants"] if x["nom"] == "Fanny ORME")
+    assert noms(fiche(mem, fanny["poignee"])["parents"]) == ["Armand ORME", "Olga CYPRÈS"]
+
+
+def test_conjoint_nouveau_puis_deja_en_couple(atelier, mem):
+    atelier.lier("po", "conjoint", nouvelle={"prenoms": "Basile", "nom": "IF", "genre": 1})
+    f = mem.objets["Family"][fiche(mem, "po")["conjoints"][0]["famille"]]
+    assert f["type"] == "Married" and f["mother_handle"] == "po"      # case mère pour une femme
+    with pytest.raises(Refus, match="déjà en couple"):
+        atelier.lier("pa", "conjoint", cible="pb")
+
+
+def test_co_parents_deviennent_un_couple(atelier, mem):
+    atelier.lier("ph", "parent", cible="pa")              # Hugo seul enfant de Gaëlle : Armand entre dans sa famille
+    assert mem.objets["Family"]["fg"]["type"] == "Unknown"
+    atelier.lier("pa", "conjoint", cible="pg")
+    assert mem.objets["Family"]["fg"]["type"] == "Married"
+    assert len(mem.objets["Family"]) == 3
+
+
+def test_frere_ou_soeur(atelier, mem):
+    atelier.lier("pc", "frere", nouvelle={"prenoms": "Gilles", "nom": "ORME"})
+    g = next(x for x in fiche(mem, "pc")["freres"] if x["nom"] == "Gilles ORME")
+    assert noms(fiche(mem, g["poignee"])["parents"]) == ["Armand ORME", "Berthe ORME"]
+    atelier.lier("po", "frere", cible="pg")               # Olga sans parents : fratrie à part
+    assert noms(fiche(mem, "po")["freres"]) == ["Gaëlle FRÊNE"]
+    assert fiche(mem, "po")["parents"] == []
+
+
+# ------------------------------------------------------------------ délier
+def test_retirer_un_parent_garde_l_autre(atelier, mem):
+    atelier.delier("pc", "parent", "pa")
+    assert noms(fiche(mem, "pc")["parents"]) == ["Berthe ORME"]        # Ultron 1 : Camille garde sa mère
+    assert noms(fiche(mem, "pd")["parents"]) == ["Armand ORME", "Berthe ORME"]
+    assert fiche(mem, "pa")["conjoints"][0]["en_couple"]
+
+
+def test_retirer_le_seul_parent_nettoie_la_famille(atelier, mem):
+    atelier.delier("ph", "parent", "pg")
+    assert fiche(mem, "ph")["parents"] == [] and "fg" not in mem.objets["Family"]
+
+
+def test_retirer_un_conjoint_avec_enfants_garde_les_parents(atelier, mem):
+    atelier.couple("fab", {"mariage": {"date": "20 juin 1964", "lieu": "Villeneuve"}})
+    assert fiche(mem, "pa")["conjoints"][0]["mariage"]["date"] == "20 juin 1964"
+    atelier.delier("pa", "conjoint", "pb")
+    f = mem.objets["Family"]["fab"]
+    assert f["type"] == "Unknown" and f["event_ref_list"] == []
+    assert noms(fiche(mem, "pc")["parents"]) == ["Armand ORME", "Berthe ORME"]
+    assert not any(e["type"] == "Marriage" for e in mem.objets["Event"].values())
+
+
+def test_retirer_un_conjoint_sans_enfants_supprime_la_famille(atelier, mem):
+    atelier.lier("po", "conjoint", cible="pm")
+    atelier.delier("po", "conjoint", "pm")
+    assert fiche(mem, "po")["conjoints"] == []
+
+
+def test_retirer_frere(atelier, mem):
+    with pytest.raises(Refus, match="lien parent"):
+        atelier.delier("pc", "frere", "pd")
+    atelier.delier("pl", "frere", "pm")
+    assert "flm" not in mem.objets["Family"] and fiche(mem, "pl")["freres"] == []
+
+
+# ------------------------------------------------------------------ supprimer
+def test_supprimer_une_personne(atelier, mem):
+    with pytest.raises(Refus) as e:
+        atelier.supprimer("ph", "Hugo")
+    assert e.value.champ == "confirmation"
+    atelier.supprimer("ph", "hugo frene")
+    assert "ph" not in mem.objets["Person"] and "fg" not in mem.objets["Family"]
+    assert all(r["ref"] in mem.objets["Event"] for p in mem.objets["Person"].values()
+               for r in p["event_ref_list"])
+    atelier.supprimer("pb", "Berthe ORME")                  # « Married » à un seul parent → « Unknown »
+    assert mem.objets["Family"]["fab"]["type"] == "Unknown"
+    assert "npb" not in mem.objets["Event"]                  # sa naissance, orpheline, est partie
+
+
+# ------------------------------------------------------------------ Annuler
+def test_annuler_chaque_geste_revient_au_depart(atelier, mem):
+    depart = mem.instantane()
+    gestes = [
+        atelier.creer({"prenoms": "Zoé", "nom": "PIN", "naissance": {"date": "1950", "lieu": "Montval"}}),
+        atelier.lier("ph", "parent", nouvelle={"prenoms": "Ivan", "nom": "FRÊNE", "genre": 1}),
+        atelier.lier("pa", "conjoint", cible="po"),
+        atelier.couple("fab", {"mariage": {"date": "1964"}, "divorce": {"date": "1990"}}),
+        atelier.delier("pc", "parent", "pa"),
+        atelier.modifier("pd", {"prenoms": "Didier", "deces": {"date": "2020", "decede": True}}),
+        atelier.supprimer("pm", "Marc BOULEAU"),
+    ]
+    for g in reversed(gestes):
+        atelier.annuler(g["geste"])
+    assert mem.instantane() == depart
+    assert all(x["etat"] == "annulé" for x in atelier.journal.liste())
+
+
+def test_annuler_refuse_si_l_objet_a_change(atelier, mem):
+    g = atelier.lier("pa", "conjoint", cible="po")
+    mem.modifier_a_cote("Person", "po", gender=2)            # Julien change Olga dans Gramps Web
+    avant = mem.instantane()
+    with pytest.raises(Refus, match="modifiée depuis"):
+        atelier.annuler(g["geste"])
+    assert mem.instantane() == avant                         # rien n'a bougé : tout ou rien
+    assert atelier.journal.lire(g["geste"])["etat"] == "fait"
+    with pytest.raises(Refus, match="déjà annulé"):
+        g2 = atelier.creer({"prenoms": "Zoé"})
+        atelier.annuler(g2["geste"])
+        atelier.annuler(g2["geste"])
+
+
+def test_geste_rate_au_milieu_est_defait(atelier, mem):
+    avant = mem.instantane()
+    mem.refuser_prochain = "PUT"                             # le POST de la personne passe, le PUT échoue
+    with pytest.raises(Refus, match="Rien n'a été gardé"):
+        atelier.lier("ph", "parent", nouvelle={"prenoms": "Ivan", "nom": "FRÊNE"})
+    assert mem.instantane() == avant
+    assert atelier.journal.liste() == []
+
+
+def test_412_recalcule_une_fois(atelier, mem, monkeypatch):
+    vrai = atelier.g.modifier
+    fois = {"n": 0}
+
+    def une_fois_perime(sorte, objet, etag):
+        if fois["n"] == 0:
+            fois["n"] += 1
+            mem.modifier_a_cote("Family", "fg", type="Unknown")
+        return vrai(sorte, objet, etag)
+    monkeypatch.setattr(atelier.g, "modifier", une_fois_perime)
+    atelier.lier("ph", "parent", cible="pa")
+    assert noms(fiche(mem, "ph")["parents"]) == ["Armand ORME", "Gaëlle FRÊNE"]
+
+
+def test_put_sans_etag_fort_refuse(atelier, mem, monkeypatch):
+    import app.bascule.gramps as g
+    vrai = g.Gramps._appel
+
+    def faible(self, methode, chemin, **kw):
+        r = vrai(self, methode, chemin, **kw)
+        if methode == "GET" and "etag" in r.headers:
+            return httpx.Response(200, json=r.json(), headers={"ETag": "W/" + r.headers["etag"]})
+        return r
+    monkeypatch.setattr(g.Gramps, "_appel", faible)
+    avant = mem.instantane()
+    with pytest.raises(Refus, match="ETag"):
+        atelier.lier("ph", "parent", cible="pa")
+    assert mem.instantane() == avant
+
+
+# ------------------------------------------------------------------ lecture seule
+def test_lecture_seule_n_appelle_aucune_ecriture(mem, tmp_path):
+    a = Atelier(client(mem), Journal(tmp_path / "j.sqlite"), lecture_seule=True)
+    for geste in (lambda: a.creer({"prenoms": "Zoé"}), lambda: a.lier("ph", "parent", cible="pa"),
+                  lambda: a.delier("pc", "parent", "pa"), lambda: a.supprimer("ph", "Hugo FRÊNE"),
+                  lambda: a.annuler(1)):
+        with pytest.raises(LectureSeule):
+            geste()
+    assert mem.ecritures() == []
+
+
+# ------------------------------------------------------------------ API
+@pytest.fixture()
+def api(mem, tmp_path):
+    from fastapi.testclient import TestClient
+
+    from app import main
+    from app.config import Config
+    main.ETAT.clear()
+    main.ETAT["cfg"] = Config(password="mot-de-passe-de-test", data=tmp_path, static=tmp_path,
+                              attente_connexion=False)
+    main.ETAT["fabrique_gramps"] = lambda: client(mem)
+    with TestClient(main.app) as c:
+        c.post("/api/connexion", json={"mot_de_passe": "mot-de-passe-de-test"})
+        yield c
+    main.ETAT.clear()
+
+
+def test_api_liste_recherche_fiche_et_geste(api, mem):
+    r = api.get("/api/personnes", params={"q": "frene"}).json()
+    assert [p["nom"] for p in r["personnes"]] == ["Gaëlle FRÊNE", "Hugo FRÊNE"]
+    assert api.get("/api/personnes/pc").json()["parents"]
+    c = api.post("/api/personnes/ph/liens", json={"type": "parent", "cible": "pa"}).json()
+    assert c["fiche"]["nom"] == "Hugo FRÊNE" and c["geste"]
+    j = api.get("/api/journal").json()["gestes"]
+    assert j[0]["libelle"].startswith("Hugo FRÊNE : ajout d'un parent")
+    assert api.post(f"/api/journal/{c['geste']}/annuler").status_code == 200
+    choix = api.post("/api/personnes/pa/liens", json={"type": "enfant", "nouvelle": {"prenoms": "X"}})
+    assert choix.status_code == 200 and "choix" not in choix.json()
+    assert api.get("/api/dates", params={"texte": "vers 1920"}).json() == {"ok": True, "compris": "vers 1920",
+                                                                           "vide": False}
+    refus = api.post("/api/personnes", json={"prenoms": "Z", "naissance": {"date": "?"}})
+    assert refus.status_code == 409 and refus.json()["champ"] == "naissance"

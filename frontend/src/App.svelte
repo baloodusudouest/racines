@@ -6,15 +6,22 @@
   import { onMount } from 'svelte'
   import { fly } from 'svelte/transition'
   import GitFork from '@lucide/svelte/icons/git-fork'
+  import Users from '@lucide/svelte/icons/users'
+  import Undo2 from '@lucide/svelte/icons/undo-2'
   import Network from '@lucide/svelte/icons/network'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import { api } from '$lib/api.js'
   import Connexion from './pages/Connexion.svelte'
   import Bascule from './pages/Bascule.svelte'
+  import Personnes from './pages/Personnes.svelte'
+  import Fiche from './pages/Fiche.svelte'
+  import { Button } from '$lib/components/ui/button/index.js'
+  import { dernier, annuler, fermer } from '$lib/gestes.svelte.js'
   import Services from '$lib/services/Services.svelte'   // 0.10.0 : écran commun (contrat 3)
   import Reglages from './pages/Reglages.svelte'
 
   const onglets = [
+    { page: 'personnes', nom: 'Personnes', icone: Users },
     { page: 'bascule', nom: 'Bascule', icone: GitFork },
     { page: 'connexion', nom: 'Connexion', icone: Network },
     { page: 'reglages', nom: 'Réglages', icone: SlidersHorizontal },
@@ -23,10 +30,24 @@
   let connecte = $state(null) // null : on ne sait pas encore
   let session = $state({ version: '', lecture_seule: false, origine_lecture_seule: '' })
   let page = $state(lirePage())
+  let fiche = $state(lireFiche())
+  // L'onglet allumé : la fiche d'une personne est sous « Personnes »
+  const onglet = $derived(page === 'fiche' ? 'personnes' : page)
 
   function lirePage() {
     const p = location.hash.replace('#/', '')
-    return onglets.some((o) => o.page === p) ? p : 'bascule'
+    if (p.startsWith('personne/')) return 'fiche'
+    return onglets.some((o) => o.page === p) ? p : 'personnes'
+  }
+
+  function lireFiche() {
+    const p = location.hash.replace('#/', '')
+    return p.startsWith('personne/') ? decodeURIComponent(p.slice('personne/'.length)) : ''
+  }
+
+  function naviguer() {
+    page = lirePage()
+    fiche = lireFiche()
   }
 
   async function verifier() {
@@ -47,7 +68,7 @@
   onMount(verifier)
 </script>
 
-<svelte:window onhashchange={() => (page = lirePage())} />
+<svelte:window onhashchange={naviguer} />
 
 {#if connecte === false}
   <Connexion onconnecte={verifier} />
@@ -66,7 +87,7 @@
         <a
           href={'#/' + o.page}
           aria-label={o.nom}
-          aria-current={page === o.page ? 'page' : undefined}
+          aria-current={onglet === o.page ? 'page' : undefined}
           class="flex h-11 items-center gap-2 rounded-full px-4 text-sm font-medium text-muted-foreground transition-colors
                  hover:text-foreground aria-[current=page]:bg-foreground aria-[current=page]:text-background
                  md:h-10 md:rounded-lg md:px-3 md:aria-[current=page]:bg-secondary md:aria-[current=page]:text-foreground"
@@ -86,17 +107,35 @@
           ({session.origine_lecture_seule === 'appli' ? 'RACINES_LECTURE_SEULE' : 'MAISON_LECTURE_SEULE'}).
         </p>
       {/if}
-      {#key page}
+      {#key page + fiche}
         <div in:fly={{ y: 6, duration: 180 }}>
           {#if page === 'connexion'}
             <Services etiquette="Racines" lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'reglages'}
             <Reglages {session} {deconnecter} />
-          {:else}
+          {:else if page === 'bascule'}
             <Bascule ondeconnecte={() => (connecte = false)} />
+          {:else if page === 'fiche'}
+            <Fiche poignee={fiche} lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
+          {:else}
+            <Personnes lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {/if}
         </div>
       {/key}
     </main>
+
+    <!-- Tranche 2 : bandeau « Annuler » quelques secondes après chaque geste (le journal est dans Réglages) -->
+    {#if dernier.geste || dernier.message}
+      <div
+        class="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-xl items-center gap-3 rounded-xl border bg-card px-4 py-2 shadow-lg md:bottom-6 md:left-56"
+        role="status"
+      >
+        <span class="min-w-0 flex-1 truncate text-sm">{dernier.geste ? dernier.libelle : dernier.message}</span>
+        {#if dernier.geste}
+          <Button variant="outline" class="h-10" onclick={() => annuler().catch(() => {})}><Undo2 aria-hidden="true" /> Annuler</Button>
+        {/if}
+        <Button variant="ghost" class="h-10" onclick={fermer} aria-label="Fermer">×</Button>
+      </div>
+    {/if}
   </div>
 {/if}

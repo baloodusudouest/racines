@@ -6,6 +6,13 @@ Formes relevées dans le code de gramps-web-api (tests/test_endpoints/test_post.
 - POST /api/objects/ [objets…] : tout est ajouté dans UNE transaction (tout ou rien), poignées choisies par
   l'appelant ; une famille met à jour d'elle-même les listes de familles de ses membres (add_family_update_refs).
 Le compte de Racines est Editor (ajouter une famille demande ce rôle). Les jetons restent en mémoire.
+
+Tranche 2 (relevé dans gramps_webapi/api/resources/base.py, util.py, delete.py, transactions.py) :
+- GET /api/<sorte>/<poignée> SANS paramètre : seul cas où l'ETag est l'empreinte de l'objet (`is_plain`) ;
+- PUT avec If-Match : 412 si l'objet a changé ; sans If-Match ou avec un ETag faible, aucun contrôle → refusé ici ;
+- POST /api/objects/, PUT, DELETE : chacun rend sa transaction (liste {type, handle, _class, old, new}) ;
+- POST /api/transactions/?undo=true (jamais `force`) : l'inverse d'une transaction, en une seule DbTxn, refusé en
+  entier si un objet a changé depuis (« Object has changed »).
 """
 from __future__ import annotations
 
@@ -18,6 +25,14 @@ class ErreurGramps(Exception):
 
 class LectureSeule(ErreurGramps):
     pass
+
+
+class Perime(ErreurGramps):
+    """412 : l'objet a changé depuis sa lecture (Julien a écrit dans Gramps Web entre-temps)."""
+
+
+class ObjetChange(ErreurGramps):
+    """Annulation refusée par Gramps : un objet a changé depuis le geste (« Object has changed »)."""
 
 
 class Gramps:
@@ -83,4 +98,54 @@ class Gramps:
         if r.status_code >= 400:
             detail = r.text[:300]
             raise ErreurGramps(f"Gramps Web a refusé l'arbre ({r.status_code}) : rien n'a été écrit. {detail}")
+        return r.json()
+
+    # ---------------------------------------------------------------- tranche 2 : objets un par un
+    @staticmethod
+    def _motif(r: httpx.Response) -> str:
+        try:
+            return str((r.json().get("error") or {}).get("message", ""))[:200]
+        except (ValueError, AttributeError):
+            return r.text[:200]
+
+    def lire_objet(self, sorte: str, poignee: str) -> tuple[dict, str]:
+        """L'objet et son ETag (empreinte de l'objet). Sans ETag fort : on n'écrira pas."""
+        r = self._appel("GET", f"/{sorte}/{poignee}")
+        if r.status_code == 404:
+            raise ErreurGramps(f"Gramps Web ne connaît plus cet objet ({sorte} {poignee}) : il a été supprimé.")
+        if r.status_code >= 400:
+            raise ErreurGramps(f"Gramps Web a répondu {r.status_code} à /{sorte}/{poignee}.")
+        etag = r.headers.get("etag", "")
+        if not etag or etag.startswith("W/"):
+            raise ErreurGramps("Gramps Web n'a pas rendu d'ETag fort : écriture refusée (un proxy entre Racines et "
+                               "Gramps l'a peut-être affaibli).")
+        return r.json(), etag
+
+    def creer(self, objets: list[dict]) -> list[dict]:
+        r = self._appel("POST", "/objects/", json=objets)
+        if r.status_code >= 400:
+            raise ErreurGramps(f"Gramps Web a refusé l'ajout ({r.status_code}) : {self._motif(r)}")
+        return r.json()
+
+    def modifier(self, sorte: str, objet: dict, etag: str) -> list[dict]:
+        r = self._appel("PUT", f"/{sorte}/{objet['handle']}", json=objet, headers={"If-Match": etag})
+        if r.status_code == 412:
+            raise Perime("L'objet a changé dans Gramps Web pendant le geste.")
+        if r.status_code >= 400:
+            raise ErreurGramps(f"Gramps Web a refusé la modification ({r.status_code}) : {self._motif(r)}")
+        return r.json()
+
+    def supprimer(self, sorte: str, poignee: str) -> list[dict]:
+        r = self._appel("DELETE", f"/{sorte}/{poignee}")
+        if r.status_code >= 400:
+            raise ErreurGramps(f"Gramps Web a refusé la suppression ({r.status_code}) : {self._motif(r)}")
+        return r.json()
+
+    def annuler(self, transaction: list[dict], message: str = "Racines : annuler") -> list[dict]:
+        """Toute la transaction d'un geste en UN envoi : Gramps l'annule en entier ou pas du tout."""
+        r = self._appel("POST", "/transactions/", params={"undo": "true", "message": message}, json=transaction)
+        if r.status_code == 400 and "changed" in self._motif(r).lower():
+            raise ObjetChange("Gramps refuse d'annuler : un objet de ce geste a été modifié depuis.")
+        if r.status_code >= 400:
+            raise ErreurGramps(f"Gramps Web a refusé l'annulation ({r.status_code}) : {self._motif(r)}")
         return r.json()

@@ -41,6 +41,13 @@ def adresse(donnees):
     main.ETAT.clear()
     main.ETAT["cfg"] = Config(password=MDP, data=donnees, static=STATIQUE, attente_connexion=False)
     main.ETAT["lire_anneau"] = lambda adresse, jeton: {"dates": []}
+    # Tranche 2 : un faux Gramps (arbre inventé) derrière les écrans Personnes et Fiche
+    from app.bascule.gramps import Gramps
+    from tests.faux_gramps import GrampsMemoire, arbre_depart
+    memoire = GrampsMemoire()
+    memoire.semer(arbre_depart())
+    main.ETAT["fabrique_gramps"] = lambda: Gramps("http://gramps", "racines", "x",
+                                                  transport=httpx.MockTransport(memoire))
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
@@ -138,6 +145,55 @@ def test_bascule_sauvegarde_affichee(navigateur, adresse, donnees, taille):
 def test_autres_ecrans(navigateur, adresse, taille, ecran):
     page, erreurs = ouvrir(navigateur, adresse, taille, ecran, tolere=("Failed to load resource",))
     page.wait_for_timeout(300)
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+# ------------------------------------------------------------------ tranche 2 : Personnes et Fiche
+@pytest.mark.parametrize("taille", TAILLES)
+def test_personnes_recherche_et_ajout(navigateur, adresse, taille):
+    page, erreurs = ouvrir(navigateur, adresse, taille, "personnes")
+    page.get_by_role("region", name="Modifiées récemment").wait_for()
+    page.get_by_placeholder("Rechercher : prénom, nom, surnom, année…").fill("bouleau")
+    page.get_by_text("2 trouvées").wait_for()
+    page.get_by_role("button", name="Ajouter une personne").click()
+    page.get_by_role("form", name="Nouvelle personne").wait_for()
+    page.get_by_label("Naissance", exact=True).fill("vers 1920")
+    page.get_by_text("Compris : vers 1920").wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_fiche_liens_ajout_et_suppression(navigateur, adresse, taille):
+    page, erreurs = ouvrir(navigateur, adresse, taille, "personne/pa")
+    page.get_by_role("heading", name="Armand ORME").wait_for()
+    page.get_by_role("link", name="Camille ORME").first.wait_for()
+    page.get_by_role("button", name="Mariage").click()
+    page.get_by_label("Lieu du mariage").wait_for()
+    page.get_by_role("button", name="enfant", exact=True).click()
+    page.get_by_role("heading", name="Ajouter un enfant").wait_for()
+    page.get_by_role("tab", name="Nouvelle personne").click()
+    page.get_by_role("button", name="Supprimer…").click()
+    page.get_by_text("Pour confirmer, tape « Armand ORME »").wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+def test_geste_puis_annuler_depuis_le_bandeau(navigateur, adresse):
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "personne/ph")
+    page.get_by_role("heading", name="Hugo FRÊNE").wait_for()
+    page.get_by_role("button", name="parent", exact=True).click()
+    page.get_by_placeholder("Prénom, nom, année…").fill("olga")
+    page.get_by_role("button", name="Olga CYPRÈS").click()
+    page.get_by_role("button", name="Relier").click()
+    page.get_by_role("link", name="Olga CYPRÈS").wait_for()
+    page.get_by_role("button", name="Annuler").click()
+    page.get_by_text("Annulé : Hugo FRÊNE : ajout d'un parent").wait_for()
+    page.get_by_role("link", name="Olga CYPRÈS").wait_for(state="detached")
     sans_debordement(page)
     assert erreurs == []
     page.close()

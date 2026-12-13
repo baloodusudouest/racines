@@ -66,14 +66,16 @@ def faits_treemich(arbre: Arbre) -> Faits:
     return f
 
 
-def faits_gramps(personnes: list[dict], familles: list[dict], evenements: list[dict]) -> tuple[Faits, list[str]]:
-    """Faits lus dans Gramps (ou dans le plan, avant écriture). Une personne sans attribut « treemich » est listée."""
+def faits_gramps(personnes: list[dict], familles: list[dict], evenements: list[dict],
+                 par_poignee: bool = False) -> tuple[Faits, list[str]]:
+    """Faits lus dans Gramps (ou dans le plan, avant écriture). Une personne sans attribut « treemich » est listée.
+    `par_poignee` (0.3.0, sauvegarde) : chaque personne est reconnue par sa poignée de Gramps, attribut ou non."""
     f, sans_id = Faits(), []
     ev = {e["handle"]: e for e in evenements}
     tid_de: dict[str, str] = {}
     for p in personnes:
         attributs = {_texte(a.get("type")): a.get("value", "") for a in p.get("attribute_list") or []}
-        tid = attributs.get(ATTRIBUT_TREEMICH)
+        tid = p["handle"] if par_poignee else attributs.get(ATTRIBUT_TREEMICH)
         if not tid:
             nom = p.get("primary_name") or {}
             sans_id.append(f"{p.get('gramps_id') or p['handle']} ({nom.get('first_name', '')}) n'a pas d'attribut "

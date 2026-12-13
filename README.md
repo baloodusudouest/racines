@@ -3,6 +3,14 @@
 Appli maison de l'arbre généalogique, sur **Gramps Web** (qui remplace Treemich). FastAPI + Svelte 5 + Tailwind 4,
 partie du `socle` commun. Port 8126. Couleur : châtaigne (`#a77a5f`).
 
+## 0.3.0 — tranche 2 : fiche, liens, ajout
+
+Écrans **Personnes** (recherche, ajout) et **Fiche** (identité, naissance, décès, liens, mariage et divorce,
+suppression), bandeau **Annuler** et **journal** des gestes dans Réglages. Règles des liens, écritures et Annuler :
+`docs/tranche-2.md`. Variable nouvelle : `RACINES_GRAMPS_LIEN` (adresse où s'ouvre Gramps Web, pour « Ouvrir dans
+Gramps » ; dans la stack, reprend `GRAMPSWEB_BASE_URL`). Un seul travailleur (le verrou des gestes tient dans un
+seul processus).
+
 ## 0.1.0 — tranche 1 : la bascule
 
 `python -m app.bascule` (dans le conteneur) :
