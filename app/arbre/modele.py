@@ -194,6 +194,76 @@ class Arbre:
                                       for f in self.familles_comme_parent(h)],
         }
 
+    # ------------------------------------------------------------ arbre 2D (0.6.0, tranche 3)
+    def case(self, h: str, role: str) -> dict:
+        r = self.resume(h)
+        n, d = dates.annee_texte(r["naissance"]), dates.annee_texte(r["deces"])
+        vie = f"{n} – {d}" if d else (n or ("†" if r["decede"] else ""))
+        return {"poignee": h, "nom": r["nom"], "genre": r["genre"], "vie": vie, "role": role,
+                "immich": self.attributs(h).get("Immich") or ""}
+
+    def autour(self, centre: str) -> dict:
+        """Arbre de travail centré sur une personne (choix de Julien, 13/12/2026) : 2 générations au-dessus,
+        2 en dessous ; sur la ligne du centre, ses frères et sœurs (demi compris) à gauche, ses conjoints à droite.
+        Positions calculées ici : rangs (−2…+2) et ordre dans le rang ; l'écran place les cases sur une grille.
+        Familles rendues pour tracer les traits (parents → enfants, couples)."""
+        rangs: dict[int, list[dict]] = {r: [] for r in (-2, -1, 0, 1, 2)}
+        vus: set[str] = set()
+
+        def poser(rang: int, h: str, role: str) -> None:
+            if h in self.personnes and h not in vus:
+                vus.add(h)
+                rangs[rang].append(self.case(h, role))
+
+        # rang −1 : parents (par famille, père puis mère) ; rang −2 : leurs parents, dans le même ordre
+        parents: list[str] = []
+        for f in self.familles_de_parents(centre):
+            for q in self.parents_de_famille(f):
+                if q not in parents:
+                    parents.append(q)
+        for q in parents:
+            for f in self.familles_de_parents(q):
+                for gp in self.parents_de_famille(f):
+                    poser(-2, gp, "grand-parent")
+            poser(-1, q, "parent")
+        # rang 0 : frères et sœurs (par les parents, puis demi), le centre, puis les conjoints
+        fiche = self.fiche_sans_suggestions(centre)
+        freres = sorted(fiche["freres"], key=lambda x: (dates.annee_texte(x["naissance"]) or "9999", x["nom"]))
+        for x in freres:
+            poser(0, x["poignee"], "demi" if x["demi_par"] else "frere")
+        poser(0, centre, "centre")
+        conjoints = [x["poignee"] for x in fiche["conjoints"]]
+        for c in conjoints:
+            poser(0, c, "conjoint")
+        # rang +1 : enfants, par famille (dans l'ordre des conjoints, puis sans autre parent) ; rang +2 : leurs enfants
+        enfants: list[str] = []
+        familles = sorted(self.familles_comme_parent(centre), key=lambda f: next(
+            (i for i, c in enumerate(conjoints) if c in self.parents_de_famille(f)), len(conjoints)))
+        for f in familles:
+            for e in self.enfants_de_famille(f):
+                if e not in enfants:
+                    enfants.append(e)
+        for e in enfants:
+            poser(1, e, "enfant")
+        for e in enfants:
+            for f in self.familles_comme_parent(e):
+                for pe in self.enfants_de_famille(f):
+                    poser(2, pe, "petit-enfant")
+        rang_de = {c["poignee"]: r for r, cs in rangs.items() for c in cs}
+        familles_vues = []
+        for f in self.familles.values():
+            ps = [q for q in self.parents_de_famille(f) if q in rang_de]
+            es = [e for e in self.enfants_de_famille(f) if e in rang_de]
+            if not ps:
+                continue
+            r = rang_de[ps[0]]
+            es = [e for e in es if rang_de[e] == r + 1]
+            couple = len(ps) == 2 and rang_de[ps[1]] == r and texte_type(f.get("type")) == "Married"
+            if es or couple:
+                familles_vues.append({"famille": f["handle"], "parents": [q for q in ps if rang_de[q] == r],
+                                      "enfants": es, "couple": couple})
+        return {"centre": centre, "rangs": {str(r): cs for r, cs in rangs.items()}, "familles": familles_vues}
+
     # ------------------------------------------------------------ À traiter (0.4.0)
     def noms_a_separer(self) -> list[dict]:
         """Personnes sans nom de famille dont le « prénom » contient plusieurs mots : la bascule n'a pas pu couper

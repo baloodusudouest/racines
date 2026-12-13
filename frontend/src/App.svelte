@@ -7,6 +7,7 @@
   import { fly } from 'svelte/transition'
   import GitFork from '@lucide/svelte/icons/git-fork'
   import Users from '@lucide/svelte/icons/users'
+  import TreeDeciduous from '@lucide/svelte/icons/tree-deciduous'
   import Inbox from '@lucide/svelte/icons/inbox'
   import Undo2 from '@lucide/svelte/icons/undo-2'
   import Network from '@lucide/svelte/icons/network'
@@ -17,12 +18,14 @@
   import Personnes from './pages/Personnes.svelte'
   import Fiche from './pages/Fiche.svelte'
   import ATraiter from './pages/ATraiter.svelte'
+  import Arbre from './pages/Arbre.svelte'
   import { Button } from '$lib/components/ui/button/index.js'
   import { dernier, annuler, fermer } from '$lib/gestes.svelte.js'
   import Services from '$lib/services/Services.svelte'   // 0.10.0 : écran commun (contrat 3)
   import Reglages from './pages/Reglages.svelte'
 
   const onglets = [
+    { page: 'arbre', nom: 'Arbre', icone: TreeDeciduous },
     { page: 'personnes', nom: 'Personnes', icone: Users },
     { page: 'a-traiter', nom: 'À traiter', icone: Inbox },
     { page: 'bascule', nom: 'Bascule', icone: GitFork },
@@ -40,12 +43,15 @@
   function lirePage() {
     const p = location.hash.replace('#/', '')
     if (p.startsWith('personne/')) return 'fiche'
-    return onglets.some((o) => o.page === p) ? p : 'personnes'
+    if (p.startsWith('arbre/')) return 'arbre'
+    return onglets.some((o) => o.page === p) ? p : 'arbre'
   }
 
   function lireFiche() {
     const p = location.hash.replace('#/', '')
-    return p.startsWith('personne/') ? decodeURIComponent(p.slice('personne/'.length)) : ''
+    if (p.startsWith('personne/')) return decodeURIComponent(p.slice('personne/'.length))
+    if (p.startsWith('arbre/')) return decodeURIComponent(p.slice('arbre/'.length))
+    return ''
   }
 
   function naviguer() {
@@ -116,6 +122,8 @@
             <Services etiquette="Racines" lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'reglages'}
             <Reglages {session} {deconnecter} />
+          {:else if page === 'arbre'}
+            <Arbre poignee={fiche} lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'a-traiter'}
             <ATraiter lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'bascule'}

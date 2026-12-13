@@ -694,3 +694,30 @@ def test_053_restauration_perime_le_journal(atelier, tmp_path):
     atelier.journal.perimer()
     with pytest.raises(Refus, match="restauration"):
         atelier.annuler(g["geste"])
+
+
+# ------------------------------------------------------------------ 0.6.0 : arbre 2D (tranche 3)
+def test_060_arbre_autour_rangs_et_familles(atelier, mem):
+    atelier.lier("pa", "parent", nouvelle={"prenoms": "Aïeul", "nom": "ORME", "genre": 1})
+    atelier.lier("pc", "enfant", nouvelle={"prenoms": "Petit", "nom": "ORME", "naissance": {"date": "vers 1990"}})
+    atelier.lier("pc", "conjoint", cible="pm")
+    atelier.lier("pc", "frere", cible="ph", famille="nouvelle")       # frère sans parent commun
+    v = arbre(mem).autour("pc")
+    noms_rang = {r: [c["nom"] for c in cs] for r, cs in v["rangs"].items()}
+    assert noms_rang["-2"] == ["Aïeul ORME"]
+    assert noms_rang["-1"] == ["Armand ORME", "Berthe ORME"]
+    assert noms_rang["0"][-2:] == ["Camille ORME", "Marc BOULEAU"] and set(noms_rang["0"][:2]) == {"Denis ORME", "Hugo FRÊNE"}
+    assert noms_rang["1"] == ["Petit ORME"] and noms_rang["2"] == []
+    centre = next(c for c in v["rangs"]["0"] if c["role"] == "centre")
+    assert centre["vie"] == "1966"
+    assert next(c for c in v["rangs"]["1"])["vie"] == "v. 1990"
+    fab = next(f for f in v["familles"] if f["famille"] == "fab")
+    assert fab["couple"] and sorted(fab["enfants"]) == ["pc", "pd"]
+
+
+def test_060_api_arbre_depart_et_reglage(api, mem):
+    assert api.get("/api/arbre").json() == {"centre": None}
+    api.put("/api/reglages", json={"personne_depart": "pa"})
+    v = api.get("/api/arbre").json()
+    assert v["centre"] == "pa" and v["nom"] == "Armand ORME" and v["sillage"] == ""
+    assert api.get("/api/arbre/inconnu").status_code == 404

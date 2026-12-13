@@ -1,5 +1,18 @@
 # Journal des versions — Racines
 
+## 0.6.0 — 13/12/2026 — tranche 3 : l'arbre 2D
+
+- Onglet **Arbre**, premier écran : l'arbre de travail centré sur une personne (choix de Julien) : 2 générations
+  au-dessus (parents, grands-parents), 2 en dessous (enfants, petits-enfants) ; sur la ligne du centre, frères et
+  sœurs (demi compris) à gauche, conjoints à droite ; vignette Immich ronde dans chaque case (initiales sinon).
+- Un toucher recentre ; « Fiche », « Voir dans Sillage » (page chemin, adresse lue dans l'annuaire de l'Anneau),
+  « Ouvrir l'arbre ici » (personne de départ, réglage `personne_depart`, choisie une fois) ; recherche « Aller à une
+  personne ».
+- **Relier dans l'arbre** : appui long sur une personne, puis toucher une autre ; Racines demande le type de lien
+  (parent, enfant, conjoint, frère ou sœur) et, s'il le faut, « dans quelle famille ? » ; annulable.
+- Rangs et ordre calculés par le serveur (`/api/arbre`, `/api/arbre/{h}`, `modele.autour`), dessin SVG maison.
+- Fiche : « Voir dans l'arbre ».
+
 ## 0.5.3 — 13/12/2026 — revue d'Ultron (fin de tranche 2)
 
 - Fusion refusée entre parent et enfant ou conjoints (un père et son fils de même nom ne sont plus proposés en doublon).

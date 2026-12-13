@@ -41,6 +41,7 @@ journal = logging.getLogger("racines")
 # Ce que l'utilisateur règle dans l'appli : jamais dans la stack. Le type de la valeur par défaut fixe le type.
 REGLAGES_DEFAUTS = {
     "message_accueil": "",       # texte affiché en tête de l'écran Bascule
+    "personne_depart": "",       # 0.6.0 : poignée Gramps de la personne au centre de l'arbre à l'ouverture
 }
 # Anciennes variables de la stack, lues UNE fois (premier démarrage) pour reprendre la valeur, puis plus jamais.
 REGLAGES_VARIABLES = {"message_accueil": "RACINES_MESSAGE_ACCUEIL"}
@@ -484,6 +485,45 @@ def comprendre_date(texte: str = ""):
     except dates_arbre.DateIncomprise as exc:
         return {"ok": False, "message": str(exc)}
     return {"ok": True, "compris": dates_arbre.afficher(d) if d else "", "vide": d is None}
+
+
+# ---------------------------------------------------------------- arbre 2D (0.6.0, tranche 3)
+ANNUAIRE = maison.Annuaire()
+
+
+def _lien_sillage(immich: str, request: Request) -> str:
+    """« Voir dans Sillage » : la page chemin de la personne (même forme que carnet, /#/chemin/<id Immich>)."""
+    if not immich:
+        return ""
+    adresse = ANNUAIRE.adresse("Sillage", prive=maison.est_prive(request.headers.get("host", "")))
+    return f"{adresse}/#/chemin/{immich}" if adresse else ""
+
+
+@app.get("/api/arbre")
+def arbre_depart(request: Request):
+    """L'arbre de départ : la personne choisie dans les réglages (vide : à choisir une fois)."""
+    h = ETAT["reglages"].tout().get("personne_depart", "")
+    arbre = _arbre()
+    if not h or h not in arbre.personnes:
+        return {"centre": None}
+    return _vue_arbre(arbre, h, request)
+
+
+@app.get("/api/arbre/{h}")
+def arbre_autour(h: str, request: Request):
+    arbre = _arbre()
+    if h not in arbre.personnes:
+        raise HTTPException(404, "Cette personne n'est pas (ou plus) dans l'arbre.")
+    return _vue_arbre(arbre, h, request)
+
+
+def _vue_arbre(arbre: Arbre, h: str, request: Request) -> dict:
+    vue = arbre.autour(h)
+    immich = arbre.attributs(h).get("Immich", "")
+    vue["sillage"] = _lien_sillage(immich, request)
+    vue["depart"] = ETAT["reglages"].tout().get("personne_depart", "")
+    vue["nom"] = arbre.nom(h)
+    return vue
 
 
 @app.get("/api/lieux")

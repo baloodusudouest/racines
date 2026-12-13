@@ -3,6 +3,13 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.6.0 : tranche 3, l'arbre 2D
+
+- `modele.autour` (rangs −2…+2, familles à tracer), `dates.annee_texte`, routes `/api/arbre`, `/api/arbre/{h}`,
+  réglage `personne_depart`, `pages/Arbre.svelte` (grille, traits, appui long 550 ms, `api.post …/liens`). Lien Sillage
+  `/#/chemin/<id Immich>` par `maison.Annuaire`. Jamais essayé sur la vraie installation (vignettes Immich dans le SVG,
+  appui long sur iPhone, arbre de 281 personnes).
+
 ## État (13/12/2026) — 0.5.3 : revue d'Ultron (fin de tranche 2)
 
 - `modele.proches`, `gestes._cites_ailleurs`, `Journal.perimer` (appelé par `vider` / `restaurer`), état PERIME.
@@ -97,6 +104,6 @@ que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dan
 1. Julien : déployer 0.3.0 ; essayer un geste sur une personne sans importance, puis l'Annuler ; vérifier le bouton
    « Ouvrir dans Gramps ».
 2. 20/12/2026 : fin de la porte, retrait de Treemich de la stack (coffre : homelab yml, Ports, tuile, flux).
-3. Tranche 3 : arbre 2D de travail (glisser par appui long, chemin par boutons gardé), « Voir dans Sillage ».
+3. ~~Tranche 3 : arbre 2D~~ (0.6.0).
 4. Tranche 4 : À traiter, suite (0.4.0 a les noms à séparer et les liens suggérés) — visages Immich et fiches carnet hors arbre → ajout, doublons → fusion, incohérences,
    désaccords de dates). Tranche 5 : métier, notes, Paperless, sources, photos.

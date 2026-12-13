@@ -162,3 +162,13 @@ def annee(date: dict | None) -> int:
         return 0
     v = date.get("dateval") or []
     return int(v[2] or 0) if len(v) >= 3 else 0
+
+
+def annee_texte(texte: str | None) -> str:
+    """L'année d'une date déjà affichée (« vers 1920 » → « v. 1920 », « 12 mars 1921 » → « 1921 ») : pour les cases."""
+    if not texte:
+        return ""
+    m = re.search(r"(\d{3,4})", texte)
+    if not m:
+        return ""
+    return ("v. " if texte.startswith("vers") else "") + m[1]

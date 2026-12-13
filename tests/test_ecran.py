@@ -258,3 +258,56 @@ def test_052_bouton_demi_frere(navigateur, adresse):
     sans_debordement(page)
     assert erreurs == []
     page.close()
+
+
+# ------------------------------------------------------------------ 0.6.0 : arbre 2D
+VIGNETTES = ("Failed to load resource",)      # vignette Immich absente du faux service : 404 voulu
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_060_arbre_centre_et_recentrer(navigateur, adresse, taille):
+    page, erreurs = ouvrir(navigateur, adresse, taille, "arbre/pa", tolere=VIGNETTES)
+    page.get_by_role("region", name="Arbre").wait_for()
+    page.get_by_role("button", name="Camille ORME").first.click()
+    page.get_by_role("heading", name="Camille ORME").wait_for()
+    page.get_by_role("button", name="Armand ORME").first.wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+def test_060_arbre_choisir_le_depart(navigateur, adresse):
+    from app import main
+    main.ETAT["reglages"].changer({"personne_depart": ""})
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "arbre", tolere=VIGNETTES)
+    page.get_by_text("Choisis la personne au centre de l'arbre.").wait_for()
+    page.get_by_placeholder("Aller à une personne…").fill("olga")
+    page.get_by_role("button", name="Olga").first.click()
+    page.get_by_role("heading", name="Olga", exact=False).wait_for()
+    depart = main.ETAT["reglages"].tout()["personne_depart"]
+    assert main._arbre().nom(depart).lower().startswith("olga")
+    assert erreurs == []
+    page.close()
+
+
+def test_060_appui_long_puis_toucher_relie(navigateur, adresse):
+    from app import main
+    a = main._atelier()
+    r = a.creer({"prenoms": "Tom", "nom": "ESSAI"})
+    a.lier("pa", "conjoint", cible=r["poignee"])                 # Tom visible sur la ligne d'Armand
+    page, erreurs = ouvrir(navigateur, adresse, "pc", "arbre/pa", tolere=VIGNETTES)
+    tom = page.get_by_role("button", name="Tom ESSAI").first
+    tom.wait_for()
+    boite = tom.bounding_box()
+    page.mouse.move(boite["x"] + 20, boite["y"] + 20)
+    page.mouse.down()
+    page.wait_for_timeout(800)
+    page.mouse.up()
+    page.get_by_text("Touche la personne à relier à").wait_for()
+    page.get_by_role("button", name="Camille ORME").first.click()
+    page.get_by_role("region", name="Relier").get_by_role("button", name="son enfant").click()
+    page.get_by_role("region", name="Relier").wait_for(state="detached")
+    from tests.test_gestes import noms
+    assert "Tom ESSAI" in noms(main._arbre().fiche("pc")["parents"])
+    assert erreurs == []
+    page.close()

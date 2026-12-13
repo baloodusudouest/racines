@@ -158,11 +158,14 @@
       <h1 class="titre break-words">{f.nom}</h1>
       {#if vie(f) || f.decede}<p class="mt-1 text-muted-foreground">{vie(f) || 'décédé(e)'}</p>{/if}
     </div>
+    <div class="flex flex-wrap gap-2">
+    <Button variant="outline" href={'#/arbre/' + f.poignee} class="h-11 px-4">Voir dans l'arbre</Button>
     {#if f.lien_gramps}
       <Button variant="outline" href={f.lien_gramps} target="_blank" rel="noopener" class="h-11 px-4">
         <ExternalLink aria-hidden="true" /> Ouvrir dans Gramps
       </Button>
     {/if}
+    </div>
   </header>
 
   {#if message}<p class="mb-4 rounded-xl border border-destructive/50 px-4 py-2 text-sm" role="alert">{message}</p>{/if}
