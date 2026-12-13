@@ -243,3 +243,18 @@ def test_050_doublon_fusionne_depuis_a_traiter(navigateur, adresse):
     sans_debordement(page)
     assert erreurs == []
     page.close()
+
+
+def test_052_bouton_demi_frere(navigateur, adresse):
+    from app import main
+    a = main._atelier()
+    r = a.creer({"prenoms": "Lise", "nom": "TEST", "genre": 0})
+    a.lier(r["poignee"], "parent", cible="pg", famille="nouvelle")
+    a.lier("pa", "frere", cible=r["poignee"], famille="nouvelle")
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "personne/pa")
+    page.get_by_text("sans parent commun écrit").first.wait_for()
+    page.get_by_role("button", name="Demi-sœur par Gaëlle FRÊNE").click()
+    page.get_by_text("demi-sœur par Gaëlle FRÊNE").first.wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()

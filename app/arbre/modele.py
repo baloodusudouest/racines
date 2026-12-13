@@ -147,8 +147,14 @@ class Arbre:
             for e in self.enfants_de_famille(f):
                 if e != h and e not in vus_freres and e in self.personnes:
                     vus_freres.add(e)
+                    par_parents = bool(self.parents_de_famille(f))
+                    # 0.5.2 : lien de fratrie sans parent commun écrit → les parents de l'autre, candidats au parent
+                    # commun (« Demi-frère par … »)
+                    candidats = [] if par_parents else [
+                        {"poignee": q, "nom": self.nom(q)} for g in self.familles_de_parents(e)
+                        for q in self.parents_de_famille(g) if q in self.personnes]
                     freres.append({**self.resume(e), "famille": f["handle"],
-                                   "par_les_parents": bool(self.parents_de_famille(f)), "demi_par": ""})
+                                   "par_les_parents": par_parents, "demi_par": "", "parents_possibles": candidats})
         # 0.3.2 (choix de Julien) : demi-frères et sœurs montrés d'eux-mêmes — enfants d'une AUTRE famille d'un de
         # ses parents. Rien n'est écrit : le parent commun suffit.
         for f in self.familles_de_parents(h):
@@ -160,7 +166,7 @@ class Arbre:
                         if e != h and e not in vus_freres and e in self.personnes:
                             vus_freres.add(e)
                             freres.append({**self.resume(e), "famille": g["handle"], "par_les_parents": True,
-                                           "demi_par": self.nom(q)})
+                                           "demi_par": self.nom(q), "parents_possibles": []})
         for f in self.familles_comme_parent(h):
             autre = [q for q in self.parents_de_famille(f) if q != h]
             type_ = texte_type(f.get("type"))

@@ -439,6 +439,13 @@ def a_traiter():
     return {"noms": noms, "liens": liens, "doublons": doublons, "total": len(noms) + len(liens) + len(doublons)}
 
 
+@app.post("/api/personnes/{h}/demi")
+def demi(h: str, corps: dict = Body(...)):
+    """0.5.2 : « Demi-frère par … » sur un lien de fratrie sans parent commun écrit."""
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().demi(h, str(corps.get("frere", "")), str(corps.get("parent", ""))))
+
+
 @app.post("/api/doublons/fusionner")
 def fusionner(corps: dict = Body(...)):
     exiger_ecriture("Gramps")

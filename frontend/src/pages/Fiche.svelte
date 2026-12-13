@@ -248,7 +248,7 @@
                         {vie(p)}
                         {#if g.type === 'conjoint'}{vie(p) ? ' · ' : ''}{p.en_couple ? 'en couple' : 'parents ensemble'}{/if}
                         {#if g.type === 'enfant' && p.avec}{vie(p) ? ' · ' : ''}avec {p.avec}{/if}
-                        {#if g.type === 'frere' && !p.par_les_parents}{vie(p) ? ' · ' : ''}sans parents écrits{/if}
+                        {#if g.type === 'frere' && !p.par_les_parents}{vie(p) ? ' · ' : ''}sans parent commun écrit{/if}
                         {#if g.type === 'frere' && p.demi_par}{vie(p) ? ' · ' : ''}demi-{p.genre === 'femme' ? 'sœur' : 'frère'} par {p.demi_par}{/if}
                       </span>
                     </a>
@@ -267,6 +267,16 @@
                       {#if p.mariage.date || p.mariage.lieu}Mariage : {[p.mariage.date, p.mariage.lieu].filter(Boolean).join(', ')}{/if}
                       {#if p.divorce.date || p.divorce.lieu} · Divorce : {[p.divorce.date, p.divorce.lieu].filter(Boolean).join(', ')}{/if}
                     </p>
+                  {/if}
+                  {#if g.type === 'frere' && p.parents_possibles?.length}
+                    <div class="flex flex-wrap gap-1" role="group" aria-label={'Parent commun avec ' + p.nom}>
+                      {#each p.parents_possibles as q}
+                        <Button variant="outline" size="sm" class="h-9" disabled={attente || lectureSeule}
+                                onclick={() => geste(() => api.post(`/api/personnes/${poignee}/demi`, { frere: p.poignee, parent: q.poignee }))}>
+                          Demi-{p.genre === 'femme' ? 'sœur' : 'frère'} par {q.nom}
+                        </Button>
+                      {/each}
+                    </div>
                   {/if}
                   {#if aRetirer && aRetirer.autre === p.poignee && aRetirer.type === g.type}
                     <div class="flex flex-wrap items-center gap-2 rounded-lg bg-secondary px-3 py-2" role="group" aria-label="Confirmer le retrait">

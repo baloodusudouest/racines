@@ -1,5 +1,13 @@
 # Journal des versions — Racines
 
+## 0.5.2 — 13/12/2026 — « Demi-frère par … »
+
+- Vu par Julien : un frère « sans parents écrits » qui a pourtant ses parents. La mention parlait du lien (fratrie
+  venue de Treemich, sans parent commun), pas de la personne : elle dit désormais « sans parent commun écrit ».
+- Sous un tel lien, un bouton par parent de l'autre : « Demi-frère par <parent> ». Un clic note ce parent pour la
+  personne de la fiche (famille à part, ses autres parents gardés), puis retire le lien de fratrie en double ; la
+  fiche montre « demi-frère par … ». Annulable.
+
 ## 0.5.1 — 13/12/2026 — deux visages Immich différents dans une fusion
 
 - Vu sur la vraie installation : « Fusion refusée : … deux visages Immich différents », alors qu'Immich n'a plus

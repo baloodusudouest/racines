@@ -602,3 +602,25 @@ def test_051_sans_immich_question_sans_les_noms(atelier, mem):
     with pytest.raises(Choix) as c:
         atelier.fusionner("pd", d2)
     assert "Immich non lu" in c.value.options[0]["libelle"]
+
+
+# ------------------------------------------------------------------ 0.5.2 : demi-frère par un parent
+def test_052_demi_frere_par_le_parent_commun(atelier, mem):
+    """Camille (parents Armand + Berthe) et Hugo (mère Gaëlle) écrits frère et sœur sans parent commun ;
+    Julien dit : par Gaëlle."""
+    atelier.lier("pc", "frere", cible="ph", famille="nouvelle")
+    f = fiche(mem, "pc")
+    hugo = next(x for x in f["freres"] if x["nom"] == "Hugo FRÊNE")
+    assert not hugo["par_les_parents"] and [x["nom"] for x in hugo["parents_possibles"]] == ["Gaëlle FRÊNE"]
+    avant = mem.instantane()
+    r = atelier.demi("pc", "ph", "pg")
+    f = fiche(mem, "pc")
+    assert noms(f["parents"]) == ["Armand ORME", "Berthe ORME", "Gaëlle FRÊNE"]
+    hugo = next(x for x in f["freres"] if x["nom"] == "Hugo FRÊNE")
+    assert hugo["demi_par"] == "Gaëlle FRÊNE"
+    assert not [x for x in f["freres"] if not x["par_les_parents"]]          # lien en double retiré
+    assert noms(fiche(mem, "pd")["parents"]) == ["Armand ORME", "Berthe ORME"]   # Denis n'est pas touché
+    atelier.annuler(r["geste"])
+    assert mem.instantane() == avant
+    with pytest.raises(Refus, match="n'est pas parent"):
+        atelier.demi("pc", "ph", "pa")

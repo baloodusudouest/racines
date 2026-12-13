@@ -3,6 +3,11 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.5.2 : « Demi-frère par … »
+
+- `fiche.freres[].parents_possibles`, `gestes.demi`, route `/api/personnes/{h}/demi`, boutons dans `pages/Fiche.svelte`.
+  Jamais essayé sur la vraie installation.
+
 ## État (13/12/2026) — 0.5.1 : visage Immich choisi dans une fusion
 
 - `app/immich.py` (lecture), `Atelier.immich`, `gestes._visage`, route `/api/immich/vignette/{id}`, fiche Connexion

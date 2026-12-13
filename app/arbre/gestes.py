@@ -600,6 +600,32 @@ class Atelier:
         nom = arbre.nom(enfant) if enfant in arbre.personnes else "Une personne"
         return self.jouer(f"{nom} : aussi l'enfant de {' et '.join(autres) or 'un couple'}", enfant, calcul)
 
+    # ---------------------------------------------------------------- demi-frère par un parent (0.5.2)
+    def demi(self, h: str, frere: str, parent: str) -> dict:
+        """Frère ou sœur écrit sans parent commun (fratrie venue de Treemich) : Julien dit par quel parent de l'autre.
+        Ce parent devient aussi parent de h (famille à part, h garde ses autres parents), puis le lien de fratrie en
+        double est retiré : la fiche montre « demi-frère par … »."""
+        def calcul(arbre: Arbre, ex: Execution) -> str:
+            if h not in arbre.personnes or frere not in arbre.personnes or parent not in arbre.personnes:
+                raise Refus("Cette personne n'est plus dans l'arbre.")
+            if not any(parent in arbre.parents_de_famille(g) for g in arbre.familles_de_parents(frere)):
+                raise Refus(f"{arbre.nom(parent)} n'est pas parent de {arbre.nom(frere)}.")
+            fratries = [f for f in arbre.familles_de_parents(h)
+                        if not arbre.parents_de_famille(f) and frere in arbre.enfants_de_famille(f)]
+            if not fratries:
+                raise Refus("Ce lien a déjà changé : la fiche va se relire.")
+            if not any(parent in arbre.parents_de_famille(g) for g in arbre.familles_de_parents(h)):
+                pere, mere = self._cases(arbre, parent)
+                ex.creer([self._nouvelle_famille(pere, mere, [h])])
+            for f in fratries:
+                ex.maj("families", f["handle"], lambda o: o.update(
+                    child_ref_list=[r for r in o.get("child_ref_list") or [] if r.get("ref") != frere]))
+            self._nettoyer(ex, [f["handle"] for f in fratries])
+            return h
+        a = Arbre.lire(self.g)
+        nom = lambda x: a.nom(x) if x in a.personnes else "une personne"
+        return self.jouer(f"{nom(h)} : demi-frère ou demi-sœur de {nom(frere)} par {nom(parent)}", h, calcul)
+
     # ---------------------------------------------------------------- fusion (0.5.0)
     def _visage(self, ag: dict, ar: dict, choisi: str | None) -> str | None:
         """0.5.1 (vu le 13/12/2026 : fusion refusée, deux visages Immich différents, l'un n'existant plus dans Immich).
