@@ -98,7 +98,7 @@
       </p>
     </section>
 
-    {#each [['Écarts', dernier.comparaison.ecarts, 'À corriger avant de continuer.'], ['À vérifier', dernier.a_verifier, 'Choix faits par la traduction, à relire dans Gramps.'], ['Non repris', dernier.non_repris, "Ce que Treemich contient et que la traduction ne sait pas encore écrire."], ['Hors comparaison', dernier.hors_comparaison, "Personnes de Gramps sans identifiant Treemich."]] as [titre, lignes, aide]}
+    {#each [['Écarts', dernier.comparaison.ecarts, 'À corriger avant de continuer.'], ['À vérifier', dernier.a_verifier, 'Liste figée au jour de la bascule : ce qui reste se règle dans À traiter.'], ['Non repris', dernier.non_repris, "Ce que Treemich contient et que la traduction ne sait pas encore écrire."], ['Hors comparaison', dernier.hors_comparaison, "Personnes de Gramps sans identifiant Treemich."]] as [titre, lignes, aide]}
       {#if lignes?.length}
         <section aria-label={titre}>
           <h2 class="text-intertitre">{titre} <span class="chiffre text-muted-foreground">{lignes.length}</span></h2>

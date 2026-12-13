@@ -7,6 +7,7 @@
   import { fly } from 'svelte/transition'
   import GitFork from '@lucide/svelte/icons/git-fork'
   import Users from '@lucide/svelte/icons/users'
+  import Inbox from '@lucide/svelte/icons/inbox'
   import Undo2 from '@lucide/svelte/icons/undo-2'
   import Network from '@lucide/svelte/icons/network'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
@@ -15,6 +16,7 @@
   import Bascule from './pages/Bascule.svelte'
   import Personnes from './pages/Personnes.svelte'
   import Fiche from './pages/Fiche.svelte'
+  import ATraiter from './pages/ATraiter.svelte'
   import { Button } from '$lib/components/ui/button/index.js'
   import { dernier, annuler, fermer } from '$lib/gestes.svelte.js'
   import Services from '$lib/services/Services.svelte'   // 0.10.0 : écran commun (contrat 3)
@@ -22,6 +24,7 @@
 
   const onglets = [
     { page: 'personnes', nom: 'Personnes', icone: Users },
+    { page: 'a-traiter', nom: 'À traiter', icone: Inbox },
     { page: 'bascule', nom: 'Bascule', icone: GitFork },
     { page: 'connexion', nom: 'Connexion', icone: Network },
     { page: 'reglages', nom: 'Réglages', icone: SlidersHorizontal },
@@ -113,6 +116,8 @@
             <Services etiquette="Racines" lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'reglages'}
             <Reglages {session} {deconnecter} />
+          {:else if page === 'a-traiter'}
+            <ATraiter lectureSeule={session.lecture_seule} ondeconnecte={() => (connecte = false)} />
           {:else if page === 'bascule'}
             <Bascule ondeconnecte={() => (connecte = false)} />
           {:else if page === 'fiche'}

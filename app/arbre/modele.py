@@ -183,6 +183,22 @@ class Arbre:
                             if h in (s["enfant"], s["parent"], s["conjoint"], s.get("temoin"))],
         }
 
+    # ------------------------------------------------------------ À traiter (0.4.0)
+    def noms_a_separer(self) -> list[dict]:
+        """Personnes sans nom de famille dont le « prénom » contient plusieurs mots : la bascule n'a pas pu couper
+        (nom pas en MAJUSCULES dans Treemich). Coupe proposée : le dernier mot devient le nom (à corriger sur place)."""
+        sortie = []
+        for h, p in self.personnes.items():
+            n = p.get("primary_name") or {}
+            if any((s.get("surname") or "").strip() for s in n.get("surname_list") or []):
+                continue
+            mots = (n.get("first_name") or "").split()
+            if len(mots) < 2:
+                continue
+            sortie.append({"cle": f"nom|{h}", "poignee": h, "nom": self.nom(h),
+                           "prenoms": " ".join(mots[:-1]), "nom_famille": mots[-1]})
+        return sorted(sortie, key=lambda x: sans_accents(x["nom"]))
+
     # ------------------------------------------------------------ suggestions (0.3.2)
     def suggestions(self) -> list[dict]:
         """« Aussi l'enfant de C ? » : un enfant d'une famille où P est SEUL parent, alors que P est en couple

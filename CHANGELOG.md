@@ -1,5 +1,17 @@
 # Journal des versions — Racines
 
+## 0.4.0 — 13/12/2026 — À traiter (nettoyage d'après bascule)
+
+- Demande de Julien : un écran **À traiter** pour régler les « À vérifier » de la bascule. Relu en direct dans Gramps
+  (une ligne disparaît dès qu'elle est réglée) :
+  - **Noms à séparer** : personnes sans nom de famille dont le prénom a plusieurs mots (nom pas en MAJUSCULES dans
+    Treemich) ; coupe proposée (dernier mot = nom), corrigeable sur place ; « Enregistrer » ou « Laisser ainsi » ;
+  - **Liens suggérés** : « … est-il aussi l'enfant de … ? » (fratries sans parents, enfant du conjoint) ; « Oui,
+    relier » ou « Non ».
+- `GET /api/a-traiter` ; « Laisser ainsi » / « Non » écartent la ligne pour de bon (`journal.sqlite`).
+- Écran Bascule : la liste « À vérifier » est dite figée au jour de la bascule, à régler dans À traiter.
+- Reste pour la tranche 4 : doublons et fusion, incohérences, désaccords de dates, visages Immich, fiches carnet.
+
 ## 0.3.3 — 13/12/2026 — le faux 412, pour de bon ; suggestion pour les fratries sans parents
 
 - Vu sur la vraie installation après 0.3.1 : toujours « Gramps Web a changé deux fois ». La transaction rendue par

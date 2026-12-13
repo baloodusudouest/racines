@@ -396,6 +396,17 @@ def ecarter_suggestion(corps: dict = Body(...)):
     return {"ok": True}
 
 
+@app.get("/api/a-traiter")
+def a_traiter():
+    """0.4.0 : ce qui reste à régler dans l'arbre, relu en direct (une ligne disparaît dès qu'elle est réglée).
+    Écarter (« Non », « Laisser ainsi ») passe par /api/suggestions/ecarter, avec la clé de la ligne."""
+    arbre = _arbre()
+    ecartees = _atelier().journal.ecartees()
+    noms = [x for x in arbre.noms_a_separer() if x["cle"] not in ecartees]
+    liens = [s for s in arbre.suggestions() if s["cle"] not in ecartees]
+    return {"noms": noms, "liens": liens, "total": len(noms) + len(liens)}
+
+
 @app.get("/api/suggestions")
 def suggestions():
     """Toutes les suggestions de l'arbre, sauf celles écartées (la tuile À traiter de la tranche 4 les reprendra)."""

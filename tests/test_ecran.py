@@ -214,3 +214,18 @@ def test_032_suggestion_et_demi_freres(navigateur, adresse):
     sans_debordement(page)
     assert erreurs == []
     page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_040_a_traiter(navigateur, adresse, taille):
+    from app import main
+    memoire = main._atelier().g.client._transport.handler       # le faux Gramps de l'écran
+    if not any(not (p.get("primary_name") or {}).get("surname_list") for p in memoire.objets["Person"].values()):
+        memoire.modifier_a_cote("Person", "pd", primary_name={"_class": "Name", "first_name": "Denis Paulin Orme",
+                                                               "nick": "", "surname_list": []})
+    page, erreurs = ouvrir(navigateur, adresse, taille, "a-traiter")
+    page.get_by_role("region", name="Noms à séparer").wait_for()
+    page.get_by_role("button", name="Laisser ainsi").first.wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()

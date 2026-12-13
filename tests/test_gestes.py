@@ -458,3 +458,18 @@ def test_033_fratrie_sans_parents_suggere_les_parents(atelier, mem):
     assert [x["nom"] for x in fiche(mem, "pl")["freres"] if not x["demi_par"]] == ["Marc BOULEAU"]
     atelier.annuler(r["geste"])
     assert mem.instantane() == avant
+
+
+# ------------------------------------------------------------------ 0.4.0 : À traiter
+def test_040_a_traiter_noms_et_liens(api, mem):
+    mem.modifier_a_cote("Person", "po", primary_name={"_class": "Name", "first_name": "Olga Marie Cyprès",
+                                                       "nick": "", "surname_list": []})
+    api.post("/api/personnes/pl/liens", json={"type": "parent", "cible": "pa"})
+    r = api.get("/api/a-traiter").json()
+    assert [(x["prenoms"], x["nom_famille"]) for x in r["noms"]] == [("Olga Marie", "Cyprès")]
+    # Léa : « aussi l'enfant de Berthe ? » (Armand en couple) ; Marc : « aussi l'enfant d'Armand ? » (fratrie)
+    assert sorted(x["enfant"] for x in r["liens"]) == ["pl", "pm"] and r["total"] == 3
+    api.put("/api/personnes/po", json={"prenoms": "Olga Marie", "nom": "CYPRÈS"})
+    for x in r["liens"]:
+        api.post("/api/suggestions/ecarter", json={"cle": x["cle"]})
+    assert api.get("/api/a-traiter").json()["total"] == 0

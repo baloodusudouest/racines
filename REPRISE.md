@@ -3,6 +3,11 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.4.0 : À traiter (noms à séparer, liens suggérés)
+
+- `modele.noms_a_separer`, `modele.suggestions`, route `/api/a-traiter`, écran `pages/ATraiter.svelte`. Clés écartées
+  partagées (`nom|<poignée>`, `<enfant>|<depuis>|<vers>`). Jamais essayé sur la vraie installation.
+
 ## État (13/12/2026) — 0.3.3 : contrôle par l'horodatage « change » ; suggestion des fratries sans parents
 
 - **Essayée sur la vraie installation le 13/12/2026** : ajout d'un enfant, Annuler, suggestions — ça marche. Pas encore confirmés : suppression d'une personne, « Ouvrir dans Gramps ».
@@ -68,5 +73,5 @@ que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dan
    « Ouvrir dans Gramps ».
 2. 20/12/2026 : fin de la porte, retrait de Treemich de la stack (coffre : homelab yml, Ports, tuile, flux).
 3. Tranche 3 : arbre 2D de travail (glisser par appui long, chemin par boutons gardé), « Voir dans Sillage ».
-4. Tranche 4 : À traiter (visages Immich et fiches carnet hors arbre → ajout, doublons → fusion, incohérences,
+4. Tranche 4 : À traiter, suite (0.4.0 a les noms à séparer et les liens suggérés) — visages Immich et fiches carnet hors arbre → ajout, doublons → fusion, incohérences,
    désaccords de dates). Tranche 5 : métier, notes, Paperless, sources, photos.
