@@ -106,13 +106,17 @@ class Execution:
             transaction = self.g.modifier(sorte, objet, etag)
         except Perime:
             frais, _ = self.g.lire_objet(sorte, h)
-            if not meme_objet(frais, lu):
+            if not meme_objet(frais, lu) or frais.get("change") != lu.get("change"):
                 raise                                  # vraie modification à côté : le geste repart
             self.g.etag_douteux = True                 # ETag inutilisable sur ce Gramps : contrôle par transaction
             transaction = self.g.modifier(sorte, objet, "")
+        # 0.3.3 : la transaction rend l'objet sous sa forme BRUTE (types en objets {"_class", "string", "value"}),
+        # pas sous la forme d'un GET (types en texte) : on compare l'horodatage « change » de l'objet remplacé à celui
+        # de l'objet lu (toute écriture dans Gramps le change ; vu le 13/12/2026, la comparaison champ à champ de
+        # 0.3.1 échouait toujours sur la vraie installation).
         ancien = next((x.get("old") for x in transaction
                        if x.get("handle") == h and x.get("type") == "update"), None)
-        if ancien is None or not meme_objet(ancien, lu):
+        if ancien is None or ancien.get("change") != lu.get("change"):
             self.g.annuler(transaction, "Racines : écriture faite sur un objet changé entre-temps")
             raise Perime("L'objet a changé dans Gramps Web pendant l'écriture.")
         self.transactions += transaction
@@ -575,8 +579,12 @@ class Atelier:
             f, g = arbre.familles.get(depuis), arbre.familles.get(vers)
             if not f or not g or enfant not in arbre.enfants_de_famille(f) or enfant in arbre.enfants_de_famille(g):
                 raise Refus("Cette suggestion ne convient plus (l'arbre a changé) : la fiche va se relire.")
-            if len(arbre.parents_de_famille(f)) != 1 or arbre.parents_de_famille(f)[0] not in \
-                    arbre.parents_de_famille(g):
+            parents_f = arbre.parents_de_famille(f)
+            seul_parent = len(parents_f) == 1 and parents_f[0] in arbre.parents_de_famille(g)
+            # 0.3.3 : ou bien une fratrie sans parents dont un autre enfant est déjà dans la famille visée
+            fratrie = not parents_f and arbre.parents_de_famille(g) and any(
+                x != enfant and x in arbre.enfants_de_famille(g) for x in arbre.enfants_de_famille(f))
+            if not (seul_parent or fratrie):
                 raise Refus("Cette suggestion ne convient plus (l'arbre a changé) : la fiche va se relire.")
             ex.maj("families", vers,
                    lambda o: o.setdefault("child_ref_list", []).append({"_class": "ChildRef", "ref": enfant}))

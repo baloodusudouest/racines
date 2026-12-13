@@ -3,6 +3,11 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.3.3 : contrôle par l'horodatage « change » ; suggestion des fratries sans parents
+
+- Les transactions de Gramps sont en forme brute (types en objets) : ne jamais comparer un objet de transaction à un
+  objet lu par GET champ à champ ; comparer `change`.
+
 ## État (13/12/2026) — 0.3.2 : demi-frères, « aussi l'enfant de… ? »
 
 - Demi-frères et sœurs calculés dans `modele.fiche` (champ `demi_par`) ; suggestions dans `modele.suggestions`, geste

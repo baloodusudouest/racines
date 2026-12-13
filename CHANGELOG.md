@@ -1,5 +1,16 @@
 # Journal des versions — Racines
 
+## 0.3.3 — 13/12/2026 — le faux 412, pour de bon ; suggestion pour les fratries sans parents
+
+- Vu sur la vraie installation après 0.3.1 : toujours « Gramps Web a changé deux fois ». La transaction rendue par
+  Gramps décrit l'objet sous sa forme **brute** (types en objets `{"_class", "string", "value"}`), un GET sous forme
+  de texte : la comparaison champ à champ de 0.3.1 échouait toujours. Le contrôle compare maintenant l'horodatage
+  `change` de l'objet remplacé à celui de l'objet lu (toute écriture le change).
+- Faux Gramps : transactions en forme brute, comme le vrai (20 tests tombaient avec l'ancien contrôle).
+- Suggestion nouvelle : un frère ou une sœur « sans parents écrits » (fratrie venue de Treemich) d'une personne qui a
+  des parents écrits → « S est-il aussi l'enfant de P et C ? » ; accepter fait entrer S dans cette famille, la fratrie
+  vidée disparaît.
+
 ## 0.3.2 — 13/12/2026 — demi-frères et sœurs, « aussi l'enfant de… ? »
 
 - Demande de Julien : la fiche montre d'elle-même les **demi-frères et sœurs** (enfants d'une autre famille d'un de

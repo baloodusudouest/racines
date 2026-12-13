@@ -179,7 +179,8 @@ class Arbre:
             "parents": parents, "conjoints": conjoints, "enfants": enfants, "freres": freres,
             "familles_comme_parent": [{"famille": f["handle"], "libelle": self.libelle_famille(f, h)}
                                       for f in self.familles_comme_parent(h)],
-            "suggestions": [s for s in self.suggestions() if h in (s["enfant"], s["parent"], s["conjoint"])],
+            "suggestions": [s for s in self.suggestions()
+                            if h in (s["enfant"], s["parent"], s["conjoint"], s.get("temoin"))],
         }
 
     # ------------------------------------------------------------ suggestions (0.3.2)
@@ -206,6 +207,30 @@ class Arbre:
                                    "texte": f"{self.nom(e)} est-il aussi l'enfant de {self.nom(c)} ?",
                                    "detail": f"{self.nom(p)} et {self.nom(c)} sont en couple ; {self.nom(e)} n'a que "
                                              f"{self.nom(p)} comme parent écrit."})
+        # 0.3.3 : frère ou sœur « sans parents écrits » (famille de fratrie venue de Treemich) d'une personne qui, elle,
+        # a des parents écrits → « S est-il aussi l'enfant de P et C ? ». Accepter fait entrer S dans cette famille.
+        vues: set[str] = set()
+        for f0 in self.familles.values():
+            if self.parents_de_famille(f0):
+                continue
+            enfants0 = [e for e in self.enfants_de_famille(f0) if e in self.personnes]
+            for x in enfants0:
+                for g in self.familles_de_parents(x):
+                    parents = [q for q in self.parents_de_famille(g) if q in self.personnes]
+                    if g["handle"] == f0["handle"] or not parents:
+                        continue
+                    for s in enfants0:
+                        cle = f"{s}|{f0['handle']}|{g['handle']}"
+                        if s == x or s in self.enfants_de_famille(g) or cle in vues:
+                            continue
+                        vues.add(cle)
+                        qui = " et ".join(self.nom(q) for q in parents)
+                        sortie.append({"cle": cle, "enfant": s, "parent": parents[0],
+                                       "conjoint": parents[1] if len(parents) > 1 else "", "temoin": x,
+                                       "depuis": f0["handle"], "vers": g["handle"],
+                                       "texte": f"{self.nom(s)} est-il aussi l'enfant de {qui} ?",
+                                       "detail": f"{self.nom(s)} est écrit frère ou sœur de {self.nom(x)}, sans parents ; "
+                                                 f"{self.nom(x)} a pour parents {qui}."})
         return sortie
 
     def trouver_lieu(self, nom: str) -> str | None:

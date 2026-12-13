@@ -53,6 +53,30 @@ def _sans_change(o):
     return o
 
 
+CLES_TYPE = {"type", "role", "gender_type"}
+
+
+def _brut(o):
+    """Forme brute de Gramps 6 (transactions) : chaque type en objet {"_class", "string", "value"}."""
+    if isinstance(o, dict):
+        return {k: ({"_class": "GrampsType", "string": v, "value": -1} if k in CLES_TYPE and isinstance(v, str)
+                    else _brut(v)) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_brut(v) for v in o]
+    return o
+
+
+def _net(o):
+    """Forme rendue par un GET : types en texte."""
+    if isinstance(o, dict):
+        if o.get("_class") == "GrampsType":
+            return o.get("string", "")
+        return {k: _net(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_net(v) for v in o]
+    return o
+
+
 def empreinte(o: dict) -> str:
     return hashlib.sha256(json.dumps(o, sort_keys=True).encode()).hexdigest()
 
@@ -91,8 +115,10 @@ class GrampsMemoire:
         else:
             nouveau["change"] = self._tic()
             self.objets[classe][poignee] = nouveau
-        txn.append({"type": type_, "handle": poignee, "_class": classe, "old": ancien,
-                    "new": copy.deepcopy(nouveau)})
+        # 0.3.3 : comme le vrai (transaction_to_json → remove_object), la transaction rend les objets sous leur forme
+        # BRUTE de Gramps 6 : un type y est un objet {"_class", "string", "value"}, pas le texte rendu par un GET.
+        txn.append({"type": type_, "handle": poignee, "_class": classe, "old": _brut(ancien),
+                    "new": _brut(copy.deepcopy(nouveau))})
 
     def _completer(self, o: dict) -> dict:
         classe = o["_class"]
@@ -237,9 +263,10 @@ class GrampsMemoire:
                 actuel = self.objets[t["_class"]].get(t["handle"])
                 if not force:
                     if (actuel is None) != (not t["old"]) or (
-                            actuel is not None and _sans_change(actuel) != _sans_change(t["old"])):
+                            actuel is not None and _sans_change(actuel) != _sans_change(_net(t["old"]))):
                         raise _Erreur(400, "Object has changed")
-                self._ecrire(t["_class"], t["handle"], copy.deepcopy(t["new"]) if t["new"] else None, txn, t["type"])
+                self._ecrire(t["_class"], t["handle"], _net(copy.deepcopy(t["new"])) if t["new"] else None, txn,
+                             t["type"])
         except _Erreur:
             self.objets = sauvegarde
             raise

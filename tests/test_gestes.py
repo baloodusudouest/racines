@@ -441,3 +441,20 @@ def test_032_ecarter_une_suggestion(api, mem):
     api.post("/api/suggestions/ecarter", json={"cle": s[0]["cle"]})
     assert api.get("/api/personnes/po").json()["suggestions"] == []
     assert api.get("/api/suggestions").json()["suggestions"] == []
+
+
+# ------------------------------------------------------------------ 0.3.3 : frère ou sœur sans parents écrits
+def test_033_fratrie_sans_parents_suggere_les_parents(atelier, mem):
+    """Léa et Marc : fratrie sans parents ; Léa reçoit des parents → « Marc est-il aussi l'enfant de… ? »."""
+    atelier.lier("pl", "parent", cible="pa")
+    atelier.lier("pl", "parent", cible="po")
+    s = [x for x in arbre(mem).suggestions() if x["enfant"] == "pm"]
+    assert len(s) == 1 and "Armand ORME et Olga CYPRÈS" in s[0]["texte"]
+    assert fiche(mem, "pl")["suggestions"] and fiche(mem, "pm")["suggestions"] and fiche(mem, "pa")["suggestions"]
+    avant = mem.instantane()
+    r = atelier.rattacher("pm", s[0]["depuis"], s[0]["vers"])
+    assert noms(fiche(mem, "pm")["parents"]) == ["Armand ORME", "Olga CYPRÈS"]
+    assert "flm" not in mem.objets["Family"]                         # fratrie vidée : supprimée
+    assert [x["nom"] for x in fiche(mem, "pl")["freres"] if not x["demi_par"]] == ["Marc BOULEAU"]
+    atelier.annuler(r["geste"])
+    assert mem.instantane() == avant
