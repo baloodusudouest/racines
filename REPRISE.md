@@ -5,6 +5,8 @@ que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dan
 
 ## État (13/12/2026) — 0.3.3 : contrôle par l'horodatage « change » ; suggestion des fratries sans parents
 
+- **Essayée sur la vraie installation le 13/12/2026** : ajout d'un enfant, Annuler, suggestions — ça marche. Pas encore confirmés : suppression d'une personne, « Ouvrir dans Gramps ».
+
 - Les transactions de Gramps sont en forme brute (types en objets) : ne jamais comparer un objet de transaction à un
   objet lu par GET champ à champ ; comparer `change`.
 
