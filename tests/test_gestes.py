@@ -307,7 +307,9 @@ def test_412_recalcule_une_fois(atelier, mem, monkeypatch):
     assert noms(fiche(mem, "ph")["parents"]) == ["Armand ORME", "Gaëlle FRÊNE"]
 
 
-def test_put_sans_etag_fort_refuse(atelier, mem, monkeypatch):
+def test_put_etag_faible_controle_par_la_transaction(atelier, mem, monkeypatch):
+    """0.3.1 : un ETag faible (proxy) n'empêche plus d'écrire : le PUT part sans If-Match et la transaction rendue
+    est comparée à l'objet lu."""
     import app.bascule.gramps as g
     vrai = g.Gramps._appel
 
@@ -317,10 +319,8 @@ def test_put_sans_etag_fort_refuse(atelier, mem, monkeypatch):
             return httpx.Response(200, json=r.json(), headers={"ETag": "W/" + r.headers["etag"]})
         return r
     monkeypatch.setattr(g.Gramps, "_appel", faible)
-    avant = mem.instantane()
-    with pytest.raises(Refus, match="ETag"):
-        atelier.lier("ph", "parent", cible="pa")
-    assert mem.instantane() == avant
+    atelier.lier("ph", "parent", cible="pa")
+    assert noms(fiche(mem, "ph")["parents"]) == ["Armand ORME", "Gaëlle FRÊNE"]
 
 
 # ------------------------------------------------------------------ lecture seule
@@ -366,3 +366,34 @@ def test_api_liste_recherche_fiche_et_geste(api, mem):
                                                                            "vide": False}
     refus = api.post("/api/personnes", json={"prenoms": "Z", "naissance": {"date": "?"}})
     assert refus.status_code == 409 and refus.json()["champ"] == "naissance"
+
+
+# ------------------------------------------------------------------ 0.3.1 : ETag de cache (vraie installation)
+def test_031_etag_de_cache_ne_bloque_plus(atelier, mem):
+    """Vu le 13/12/2026 : l'ETag du GET était celui du cache, chaque PUT répondait 412 → « changé deux fois »."""
+    mem.etag_de_cache = True
+    depart = mem.instantane()
+    r = atelier.lier("pa", "enfant", nouvelle={"prenoms": "Cyril", "nom": "ORME", "genre": 1})
+    assert "Cyril ORME" in noms(fiche(mem, "pa")["enfants"])
+    assert atelier.g.etag_douteux
+    atelier.annuler(r["geste"])
+    assert mem.instantane() == depart
+
+
+def test_031_vraie_modification_a_cote_toujours_vue(atelier, mem, monkeypatch):
+    """Sans ETag utilisable, une écriture faite à côté entre la lecture et le PUT est vue par la transaction rendue,
+    défaite, et le geste repart."""
+    mem.etag_de_cache = True
+    atelier.g.etag_douteux = True
+    vrai = atelier.g.modifier
+    fois = {"n": 0}
+
+    def a_cote(sorte, objet, etag):
+        if fois["n"] == 0:
+            fois["n"] += 1
+            mem.modifier_a_cote("Family", "fg", type="Married")
+        return vrai(sorte, objet, etag)
+    monkeypatch.setattr(atelier.g, "modifier", a_cote)
+    atelier.lier("ph", "parent", cible="pa")
+    assert mem.objets["Family"]["fg"]["type"] == "Married"          # l'écriture d'à côté est gardée
+    assert noms(fiche(mem, "ph")["parents"]) == ["Armand ORME", "Gaëlle FRÊNE"]

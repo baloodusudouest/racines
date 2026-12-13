@@ -3,6 +3,12 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.3.1 : ETag de cache contourné
+
+- 0.3.1 : premier geste réel (ajout d'un enfant) → 412 à chaque PUT, ETag du GET = celui du cache des requêtes de
+  gramps-web-api. Contrôle désormais par la transaction rendue (état « old » = objet lu) ; If-Match gardé comme
+  premier filet, abandonné pour la session dès qu'un 412 se montre faux (`Gramps.etag_douteux`).
+
 ## État (13/12/2026) — 0.3.0 : tranche 2, fiche, liens, ajout, Annuler
 
 - Bascule faite le 13/12/2026 (00:20–01:00) : arbre dans Gramps Web, restauration jouée équivalente, carnet 3.16 lit
@@ -11,7 +17,7 @@ que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dan
   Annuler (bandeau + journal). Règles dans `docs/tranche-2.md` (cadrage de Julien + verdicts sur le rapport d'Ultron).
   Code : `app/arbre/` (dates, modele, gestes, journal) ; client Gramps étendu dans `app/bascule/gramps.py` ; faux
   Gramps de la tranche 2 : `tests/faux_gramps.py`.
-- **Jamais essayé sur la vraie installation (0.3.0)** : ETag / If-Match de bout en bout, `POST /transactions/?undo=true`
+- **Jamais essayé sur la vraie installation (0.3.0)** : ETag / If-Match de bout en bout (**essayé : faux 412**, voir 0.3.1), `POST /transactions/?undo=true`
   avec le compte Editor et son refus, DELETE d'une personne, `POST /objects/` avec une famille vers des personnes
   existantes, gestes pendant que Julien édite dans Gramps Web, relecture par carnet après un geste (cache de 120 s),
   lien « Ouvrir dans Gramps » (`/person/<gramps_id>`), dates à modificateur vues dans carnet / Sillage (« vers 1920 »

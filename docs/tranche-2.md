@@ -109,3 +109,10 @@ Rapport orange, 2 bloquants. Tous retenus, intégrés ci-dessus :
 | 14 | Doublon de `gramps_id` à l'annulation | Noté, risque faible. |
 | 15 | carnet garde l'arbre 120 s | Noté : un geste paraît dans carnet et Sillage jusqu'à 2 minutes après. |
 | 16 | Verrou d'un seul processus | Retenu : un seul travailleur. |
+
+## 8. Correctif 0.3.1 (13/12/2026, vraie installation)
+
+Sur le Gramps Web de Julien, l'ETag d'un GET est l'empreinte de la clé de cache des requêtes, pas de l'objet : chaque
+PUT avec If-Match répondait 412. If-Match reste le premier filet ; sur 412, l'objet est relu et, s'il n'a pas changé,
+écrit sans If-Match. Le vrai contrôle devient la transaction rendue par le PUT : son état « old » doit être l'objet lu,
+sinon ce PUT est défait aussitôt et le geste recalculé une fois.

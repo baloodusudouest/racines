@@ -46,6 +46,7 @@ class Gramps:
         self.lecture_seule = lecture_seule
         self.client = httpx.Client(transport=transport, timeout=120, follow_redirects=False)
         self._jeton = ""
+        self.etag_douteux = False      # 0.3.1 : vrai dès qu'un 412 s'est montré faux sur ce Gramps (voir Execution.maj)
 
     def _connecter(self) -> None:
         try:
@@ -109,17 +110,15 @@ class Gramps:
             return r.text[:200]
 
     def lire_objet(self, sorte: str, poignee: str) -> tuple[dict, str]:
-        """L'objet et son ETag (empreinte de l'objet). Sans ETag fort : on n'écrira pas."""
+        """L'objet et son ETag. 0.3.1 : l'ETag n'est qu'un premier filet (il peut ne pas être l'empreinte de l'objet,
+        voir `modifier`) ; vide s'il est absent ou faible."""
         r = self._appel("GET", f"/{sorte}/{poignee}")
         if r.status_code == 404:
             raise ErreurGramps(f"Gramps Web ne connaît plus cet objet ({sorte} {poignee}) : il a été supprimé.")
         if r.status_code >= 400:
             raise ErreurGramps(f"Gramps Web a répondu {r.status_code} à /{sorte}/{poignee}.")
         etag = r.headers.get("etag", "")
-        if not etag or etag.startswith("W/"):
-            raise ErreurGramps("Gramps Web n'a pas rendu d'ETag fort : écriture refusée (un proxy entre Racines et "
-                               "Gramps l'a peut-être affaibli).")
-        return r.json(), etag
+        return r.json(), ("" if etag.startswith("W/") else etag)
 
     def creer(self, objets: list[dict]) -> list[dict]:
         r = self._appel("POST", "/objects/", json=objets)
@@ -127,8 +126,11 @@ class Gramps:
             raise ErreurGramps(f"Gramps Web a refusé l'ajout ({r.status_code}) : {self._motif(r)}")
         return r.json()
 
-    def modifier(self, sorte: str, objet: dict, etag: str) -> list[dict]:
-        r = self._appel("PUT", f"/{sorte}/{objet['handle']}", json=objet, headers={"If-Match": etag})
+    def modifier(self, sorte: str, objet: dict, etag: str | None) -> list[dict]:
+        """PUT ; `etag` vide ou None : sans If-Match (le contrôle se fait alors sur la transaction rendue,
+        voir arbre.gestes.Execution.maj)."""
+        entetes = {"If-Match": etag} if etag else {}
+        r = self._appel("PUT", f"/{sorte}/{objet['handle']}", json=objet, headers=entetes)
         if r.status_code == 412:
             raise Perime("L'objet a changé dans Gramps Web pendant le geste.")
         if r.status_code >= 400:

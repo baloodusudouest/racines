@@ -1,5 +1,15 @@
 # Journal des versions — Racines
 
+## 0.3.1 — 13/12/2026 — « Gramps Web a changé deux fois » sur chaque geste
+
+- Vu sur la vraie installation (ajout d'un enfant) : chaque `PUT` répondait 412. Selon la version de gramps-web-api,
+  l'ETag d'un GET est celui du **cache des requêtes** (empreinte de la clé de cache), pas celui de l'objet : le PUT le
+  juge faux à chaque fois. Le geste était bien défait (rien d'écrit).
+- Désormais, sur 412 : l'objet est relu ; s'il n'a pas changé, il est écrit sans If-Match. Après chaque PUT, l'état
+  « old » de la transaction rendue doit être exactement l'objet lu (comme `diff_items`, « change » ignoré) ; sinon le
+  PUT est défait aussitôt et le geste recalculé. Un ETag faible ou absent ne bloque plus.
+- Faux Gramps : mode « ETag de cache » ; tests du geste réel et d'une écriture faite à côté pendant le geste.
+
 ## 0.3.0 — 13/12/2026 — tranche 2 : fiche, liens, ajout, Annuler
 
 - **Personnes** (écran de travail en attendant l'arbre 2D) : les cinq dernières modifiées, tout l'arbre trié par nom,

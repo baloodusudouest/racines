@@ -63,6 +63,7 @@ class GrampsMemoire:
         self.compteurs = {c: 0 for c in SORTES.values()}
         self.appels: list[tuple[str, str]] = []     # (méthode, chemin) : pour prouver la lecture seule
         self.refuser_prochain: str | None = None     # « PUT », « POST », « DELETE » : une erreur 500 au prochain appel
+        self.etag_de_cache = False                    # imite le Gramps du 13/12/2026 : ETag du GET = clé de cache
         self._horloge = 1_700_000_000
 
     # -------------------------------------------------------------- outils des tests
@@ -297,6 +298,8 @@ class GrampsMemoire:
         actuel = self.objets[classe][poignee]
         if methode == "GET":
             entetes = {} if requete.url.params else {"ETag": f'"{empreinte(actuel)}"'}
+            if self.etag_de_cache:                     # request_cache_decorator : sha256 de la clé de cache
+                entetes = {"ETag": '"' + hashlib.sha256(f"arbre{self._horloge}{chemin}".encode()).hexdigest() + '"'}
             return httpx.Response(200, json=copy.deepcopy(actuel), headers=entetes)
         if methode == "PUT":
             for etiquette in re.findall(r'"([^"]*)"', requete.headers.get("if-match", "")):

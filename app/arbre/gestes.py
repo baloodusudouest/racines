@@ -11,6 +11,7 @@ Règles (docs/tranche-2.md, verdicts de Vision après l'épreuve d'Ultron du 13/
 """
 from __future__ import annotations
 
+import copy
 import threading
 import uuid
 from typing import Callable
@@ -44,6 +45,26 @@ class LectureSeule(Exception):
     pass
 
 
+_CALCULES = {"change", "_class", "backlinks", "extended", "profile", "formatted"}
+
+
+def meme_objet(a, b) -> bool:
+    """Deux états d'un objet Gramps sont-ils les mêmes ? Comme gramps.gen.merge.diff.diff_items : « change » ignoré ;
+    les clés que l'API ajoute ou retire à la lecture (« _class », « extended »…) aussi, ainsi qu'une clé absente d'un
+    côté et vide de l'autre."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in (set(a) | set(b)) - _CALCULES:
+            if not meme_objet(a.get(k), b.get(k)):
+                return False
+        return True
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(meme_objet(x, y) for x, y in zip(a, b))
+    vide = lambda x: x is None or (isinstance(x, (str, list, dict)) and not x)
+    if vide(a) and vide(b):
+        return True
+    return a == b and type(a) is type(b)
+
+
 def poignee() -> str:
     return uuid.uuid4().hex[:24]
 
@@ -71,9 +92,30 @@ class Execution:
             self.transactions += self.g.creer(objets)
 
     def maj(self, sorte: str, h: str, changer: Callable[[dict], None]) -> dict:
+        """Relit l'objet, le change, l'écrit. 0.3.1 (vu le 13/12/2026 sur la vraie installation : 412 à chaque PUT) :
+        selon la version de gramps-web-api, l'ETag d'un GET peut être celui du cache des requêtes (empreinte de la clé
+        de cache) et non celui de l'objet ; le PUT répond alors 412 à tort. Sur 412, l'objet est relu : s'il n'a pas
+        changé, il est écrit sans If-Match, et la transaction rendue doit montrer, comme état « old », exactement
+        l'objet lu ; sinon ce PUT est défait aussitôt et le geste repart (Perime)."""
         objet, etag = self.g.lire_objet(sorte, h)
+        lu = copy.deepcopy(objet)
         changer(objet)
-        self.transactions += self.g.modifier(sorte, objet, etag)
+        if self.g.etag_douteux:
+            etag = ""
+        try:
+            transaction = self.g.modifier(sorte, objet, etag)
+        except Perime:
+            frais, _ = self.g.lire_objet(sorte, h)
+            if not meme_objet(frais, lu):
+                raise                                  # vraie modification à côté : le geste repart
+            self.g.etag_douteux = True                 # ETag inutilisable sur ce Gramps : contrôle par transaction
+            transaction = self.g.modifier(sorte, objet, "")
+        ancien = next((x.get("old") for x in transaction
+                       if x.get("handle") == h and x.get("type") == "update"), None)
+        if ancien is None or not meme_objet(ancien, lu):
+            self.g.annuler(transaction, "Racines : écriture faite sur un objet changé entre-temps")
+            raise Perime("L'objet a changé dans Gramps Web pendant l'écriture.")
+        self.transactions += transaction
         return objet
 
     def suppr(self, sorte: str, h: str) -> None:
