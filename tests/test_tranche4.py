@@ -28,18 +28,18 @@ class FauxCarnet:
             return httpx.Response(200, json={"contacts": self.contacts})
         corps = json.loads(r.content or b"{}")
         if r.url.path == "/racines/liaison":
-            if any(t == corps["treemich"] for _, t in self.liaisons):
+            if any(t == corps["arbre"] for _, t in self.liaisons):
                 return httpx.Response(409, json={"detail": "déjà liée à un autre contact"})
-            self.liaisons.append((corps["uid"], corps["treemich"]))
+            self.liaisons.append((corps["uid"], corps["arbre"]))
             for c in self.contacts:
                 if c["uid"] == corps["uid"]:
-                    c["treemich"] = corps["treemich"]
+                    c["arbre"] = corps["arbre"]
             return httpx.Response(200, json={"ok": True})
         if r.url.path == "/racines/deliaison":
-            self.liaisons = [x for x in self.liaisons if x != (corps["uid"], corps["treemich"])]
+            self.liaisons = [x for x in self.liaisons if x != (corps["uid"], corps["arbre"])]
             for c in self.contacts:
-                if c["uid"] == corps["uid"] and c["treemich"] == corps["treemich"]:
-                    c["treemich"] = ""
+                if c["uid"] == corps["uid"] and c["arbre"] == corps["arbre"]:
+                    c["arbre"] = ""
             return httpx.Response(200, json={"ok": True, "retire": True})
         if r.url.path == "/racines/date":
             self.dates.append((corps["uid"], corps["champ"], corps["date"], corps.get("attendu")))
@@ -49,7 +49,7 @@ class FauxCarnet:
 
 def contact(uid, prenom, nom, naissance="", treemich="", immich="", proche=True, decede=False, deces=""):
     return {"uid": uid, "nom": f"{prenom} {nom}", "prenom": prenom, "nom_famille": nom, "naissance": naissance,
-            "decede": decede, "deces": deces, "treemich": treemich, "immich_id": immich, "proche": proche}
+            "decede": decede, "deces": deces, "arbre": treemich, "immich_id": immich, "proche": proche}
 
 
 # ------------------------------------------------------------------ incohérences

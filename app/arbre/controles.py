@@ -157,7 +157,7 @@ def contacts_hors_arbre(arbre: Arbre, contacts: list[dict], groupes: set[str] | 
     index = index_carnet(arbre)
     res = []
     for c in contacts:
-        if c.get("treemich") and c["treemich"] in index:
+        if c.get("arbre") and c["arbre"] in index:
             continue
         if not (c.get("proche") or c.get("immich_id")):
             continue
@@ -166,7 +166,7 @@ def contacts_hors_arbre(arbre: Arbre, contacts: list[dict], groupes: set[str] | 
         # une fiche porte déjà le visage Immich de ce contact (ajout dont la liaison carnet a échoué, Ultron 6) :
         # proposer de relier à elle plutôt que d'ajouter un doublon
         meme = [h for h in arbre.personnes if c.get("immich_id") and arbre.attributs(h).get("Immich") == c["immich_id"]]
-        res.append({"cle": f"contact|{c['uid']}", **c, "lien_perdu": bool(c.get("treemich")),
+        res.append({"cle": f"contact|{c['uid']}", **c, "lien_perdu": bool(c.get("arbre")),
                      "suggestion": {"poignee": meme[0], "nom": arbre.nom(meme[0])} if meme else None})
     return sorted(res, key=lambda x: sans_accents(x["nom"]))
 
@@ -213,7 +213,7 @@ def desaccords(arbre: Arbre, contacts: list[dict]) -> list[dict]:
     index = index_carnet(arbre)
     res = []
     for c in contacts:
-        h = index.get(c.get("treemich") or "")
+        h = index.get(c.get("arbre") or "")
         if not h:
             continue
         for champ, valeur_c, ev in (("naissance", c.get("naissance"),

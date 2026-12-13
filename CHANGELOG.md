@@ -1,5 +1,9 @@
 # Journal des versions — Racines
 
+## 0.8.1 — 13 décembre 2026 (échanges avec carnet 3.23 : « arbre » au lieu de « treemich »)
+- carnet 3.23 ne parle plus de Treemich : le champ d'échange s'appelle `arbre` dans `GET /racines/contacts` (identifiant de la fiche de l'arbre reliée) et dans le corps de `POST /racines/liaison` et `POST /racines/deliaison` (`{uid, arbre}`). Racines suit (`app/carnet.py`, `app/arbre/controles.py`). **À installer avec carnet 3.23.0** : avec un carnet plus ancien, les contacts paraissent tous hors de l'arbre et les liaisons sont refusées.
+- L'attribut de Gramps « treemich » (ancien identifiant posé par la bascule) garde son nom : c'est une donnée de l'arbre, lue aussi par carnet.
+
 ## 0.8.0 — 13/12/2026 — groupes de carnet ; « À traiter » lu par l'Anneau (contrat 4)
 
 - **Groupes de carnet** (demande de Julien) : Réglages › « Groupes de carnet dans « À traiter » » : les contacts hors de

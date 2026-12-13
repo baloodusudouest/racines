@@ -1,9 +1,10 @@
 """carnet, vu par Racines (0.7.0, tranche 4) : contacts, liaison d'un contact à l'arbre, date tranchée.
 
 Routes de carnet 3.20 (`/racines/…`, jeton DÉDIÉ RACINES_CARNET_JETON, le même des deux côtés ; décision du
-13/12/2026) : GET /racines/contacts, POST /racines/liaison {uid, treemich}, POST /racines/deliaison {uid, treemich}
+13/12/2026) : GET /racines/contacts, POST /racines/liaison {uid, arbre}, POST /racines/deliaison {uid, arbre}
 (Annuler d'un ajout), POST /racines/date {uid, champ, date, attendu}. Identifiant d'une fiche pour carnet : attribut « treemich »
-s'il existe, sinon la poignée Gramps (comme `GrampsArbre` de carnet).
+s'il existe, sinon la poignée Gramps (comme `GrampsArbre` de carnet). carnet 3.23 (13/12/2026) : le champ d'échange s'appelle
+« arbre » (avant « treemich ») ; l'attribut de Gramps garde son nom.
 """
 from __future__ import annotations
 
@@ -53,10 +54,10 @@ class Carnet:
         return self._appel("GET", "/racines/groupes").get("groupes") or []
 
     def lier(self, uid: str, ident: str) -> None:
-        self._appel("POST", "/racines/liaison", json={"uid": uid, "treemich": ident})
+        self._appel("POST", "/racines/liaison", json={"uid": uid, "arbre": ident})
 
     def retirer(self, uid: str, ident: str) -> dict:
-        return self._appel("POST", "/racines/deliaison", json={"uid": uid, "treemich": ident})
+        return self._appel("POST", "/racines/deliaison", json={"uid": uid, "arbre": ident})
 
     def date(self, uid: str, champ: str, date: str, attendu: str | None = None) -> dict:
         return self._appel("POST", "/racines/date", json={"uid": uid, "champ": champ, "date": date, "attendu": attendu})
