@@ -542,3 +542,63 @@ def test_050_api_a_traiter_doublons_et_personnes_differentes(api, mem):
     assert api.get("/api/personnes/ph").json()["doublons"]
     api.post("/api/suggestions/ecarter", json={"cle": d[0]["cle"]})          # « Personnes différentes »
     assert api.get("/api/a-traiter").json()["doublons"] == []
+
+
+# ------------------------------------------------------------------ 0.5.1 : deux visages Immich différents
+class FauxImmich:
+    """GET /api/people/<id> : 404 pour une personne fusionnée ou supprimée dans Immich (forme du client de carnet)."""
+    def __init__(self, connues):
+        self.connues = connues
+
+    def __call__(self, requete):
+        import re as _re
+        m = _re.fullmatch(r"/api/people/([^/]+)(/thumbnail)?", requete.url.path)
+        if requete.headers.get("x-api-key") != "cle":
+            return httpx.Response(401)
+        if m and m[1] in self.connues:
+            if m[2]:
+                return httpx.Response(200, content=b"\xff\xd8jpeg", headers={"content-type": "image/jpeg"})
+            return httpx.Response(200, json={"id": m[1], "name": self.connues[m[1]]})
+        return httpx.Response(404, json={"message": "Not found"})
+
+
+def _deux_visages(atelier, mem):
+    d2 = _doublon_de_denis(atelier, mem)
+    mem.modifier_a_cote("Person", "pd", attribute_list=[{"_class": "Attribute", "type": "treemich", "value": "t-d1"},
+                                                        {"_class": "Attribute", "type": "Immich",
+                                                         "value": "aaaaaaaa-0000-0000-0000-000000000001"}])
+    mem.modifier_a_cote("Person", d2, attribute_list=[{"_class": "Attribute", "type": "Immich",
+                                                       "value": "bbbbbbbb-0000-0000-0000-000000000002"}])
+    return d2
+
+
+def test_051_visage_disparu_dans_immich_l_autre_est_garde(atelier, mem):
+    from app.immich import Immich
+    d2 = _deux_visages(atelier, mem)
+    atelier.immich = Immich("http://immich", "cle", transport=httpx.MockTransport(
+        FauxImmich({"bbbbbbbb-0000-0000-0000-000000000002": "Denis ORME"})))
+    atelier.fusionner("pd", d2)
+    immich = [a["value"] for a in mem.objets["Person"]["pd"]["attribute_list"] if a["type"] == "Immich"]
+    assert immich == ["bbbbbbbb-0000-0000-0000-000000000002"]
+
+
+def test_051_deux_visages_vivants_question_puis_choix(atelier, mem):
+    from app.immich import Immich
+    d2 = _deux_visages(atelier, mem)
+    atelier.immich = Immich("http://immich", "cle", transport=httpx.MockTransport(FauxImmich({
+        "aaaaaaaa-0000-0000-0000-000000000001": "Denis ORME", "bbbbbbbb-0000-0000-0000-000000000002": "Denis O."})))
+    avant = mem.instantane()
+    with pytest.raises(Choix) as c:
+        atelier.fusionner("pd", d2)
+    assert [o["libelle"] for o in c.value.options] == ["Denis ORME (fiche gardée)", "Denis O. (fiche fusionnée)"]
+    assert mem.instantane() == avant
+    atelier.fusionner("pd", d2, immich="aaaaaaaa-0000-0000-0000-000000000001")
+    immich = [a["value"] for a in mem.objets["Person"]["pd"]["attribute_list"] if a["type"] == "Immich"]
+    assert immich == ["aaaaaaaa-0000-0000-0000-000000000001"]
+
+
+def test_051_sans_immich_question_sans_les_noms(atelier, mem):
+    d2 = _deux_visages(atelier, mem)
+    with pytest.raises(Choix) as c:
+        atelier.fusionner("pd", d2)
+    assert "Immich non lu" in c.value.options[0]["libelle"]

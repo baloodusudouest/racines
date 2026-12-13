@@ -3,6 +3,12 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.5.1 : visage Immich choisi dans une fusion
+
+- `app/immich.py` (lecture), `Atelier.immich`, `gestes._visage`, route `/api/immich/vignette/{id}`, fiche Connexion
+  « Immich », choix du visage dans `pages/ATraiter.svelte`. Variable nouvelle `RACINES_IMMICH_CLE`. Jamais essayé sur la
+  vraie installation.
+
 ## État (13/12/2026) — 0.5.0 : doublons et fusion
 
 - `modele.doublons`, `modele.richesse`, `gestes.fusionner`, `gestes._dedoubler`, route `/api/doublons/fusionner`,

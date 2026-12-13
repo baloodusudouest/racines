@@ -128,8 +128,9 @@ class Execution:
 
 
 class Atelier:
-    def __init__(self, gramps, journal: Journal, lecture_seule: bool = False):
+    def __init__(self, gramps, journal: Journal, lecture_seule: bool = False, immich=None):
         self.g = gramps
+        self.immich = immich            # 0.5.1 : lecture d'Immich (choix du visage dans une fusion), facultative
         self.journal = journal
         self.lecture_seule = lecture_seule
         self.verrou = threading.Lock()
@@ -600,7 +601,36 @@ class Atelier:
         return self.jouer(f"{nom} : aussi l'enfant de {' et '.join(autres) or 'un couple'}", enfant, calcul)
 
     # ---------------------------------------------------------------- fusion (0.5.0)
-    def fusionner(self, garder: str, retirer: str) -> dict:
+    def _visage(self, ag: dict, ar: dict, choisi: str | None) -> str | None:
+        """0.5.1 (vu le 13/12/2026 : fusion refusée, deux visages Immich différents, l'un n'existant plus dans Immich).
+        Les deux fiches ont chacune un lien Immich différent : le visage gardé. Choisi par Julien, ou seul encore connu
+        d'Immich ; sinon question (rien n'est écrit)."""
+        a, b = ag.get("Immich"), ar.get("Immich")
+        if not (a and b and a != b):
+            return None
+        if choisi in (a, b):
+            return choisi
+        infos = {}
+        if self.immich is not None:
+            try:
+                infos = {x: self.immich.personne(x) for x in (a, b)}
+            except Exception:  # noqa: BLE001 — Immich injoignable : on demande sans les noms
+                infos = {}
+        vivants = [x for x in (a, b) if infos.get(x, {}).get("existe")]
+        if infos and len(vivants) == 1:
+            return vivants[0]
+        def libelle(x, fiche):
+            i = infos.get(x)
+            if not i:
+                return f"Visage Immich de la fiche {fiche} (Immich non lu)"
+            if not i["existe"]:
+                return f"Visage de la fiche {fiche} : introuvable dans Immich"
+            return f"{i['nom'] or 'Visage sans nom'} (fiche {fiche})"
+        raise Choix("Les deux fiches sont reliées à deux visages Immich différents : lequel garder ?",
+                    [{"valeur": a, "libelle": libelle(a, "gardée"), "immich": a},
+                     {"valeur": b, "libelle": libelle(b, "fusionnée"), "immich": b}])
+
+    def fusionner(self, garder: str, retirer: str, immich: str | None = None) -> dict:
         """Deux fiches de la même personne → une seule (choix de Julien, 13/12/2026 : la plus complète, complétée par
         l'autre ; carnet suit la fusion). Racines fusionne lui-même, geste par geste, et non par la fusion de Gramps Web
         (`POST /people/<a>/merge/<b>` ne rend pas sa transaction : Annuler serait impossible) :
@@ -617,9 +647,7 @@ class Atelier:
             ag, ar = arbre.attributs(garder), arbre.attributs(retirer)
             if ag.get("carnet") and ar.get("carnet") and ag["carnet"] != ar["carnet"]:
                 raise Refus("Fusion refusée : les deux fiches sont reliées à deux fiches carnet différentes.")
-            if ag.get("Immich") and ar.get("Immich") and ag["Immich"] != ar["Immich"]:
-                raise Refus("Fusion refusée : les deux fiches sont reliées à deux visages Immich différents ; "
-                            "fusionne d'abord les visages dans Immich.")
+            visage = self._visage(ag, ar, immich)          # question AVANT toute écriture
             pr = arbre.personnes[retirer]
             touchees = list(pr.get("family_list") or []) + list(pr.get("parent_family_list") or [])
 
@@ -667,6 +695,9 @@ class Atelier:
             def completer(o: dict) -> None:
                 o.setdefault("event_ref_list", []).extend(ajouts)
                 o.setdefault("attribute_list", []).extend(nouveaux_attributs)
+                if visage:                                   # un seul lien Immich : celui choisi
+                    o["attribute_list"] = [x for x in o["attribute_list"] if texte_type(x.get("type")) != "Immich"]
+                    o["attribute_list"].append({"_class": "Attribute", "type": "Immich", "value": visage})
                 n = o.setdefault("primary_name", {"_class": "Name"})
                 if nick_r and not (n.get("nick") or "").strip():
                     n["nick"] = nick_r

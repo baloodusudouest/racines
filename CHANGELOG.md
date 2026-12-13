@@ -1,5 +1,13 @@
 # Journal des versions — Racines
 
+## 0.5.1 — 13/12/2026 — deux visages Immich différents dans une fusion
+
+- Vu sur la vraie installation : « Fusion refusée : … deux visages Immich différents », alors qu'Immich n'a plus
+  qu'une personne de ce nom (l'autre lien pointait vers un visage fusionné ou supprimé dans Immich).
+- Racines lit Immich (`RACINES_IMMICH_CLE`, droit person.read seulement, rien d'écrit) : si un seul des deux visages
+  existe encore, il est gardé sans question ; si les deux existent (ou si Immich ne répond pas), la fusion demande
+  lequel garder, avec nom et vignette. Fiche Connexion « Immich ».
+
 ## 0.5.0 — 13/12/2026 — doublons et fusion
 
 - Demande de Julien : proposer de fusionner deux fiches, ou dire qu'il s'agit de deux personnes différentes.

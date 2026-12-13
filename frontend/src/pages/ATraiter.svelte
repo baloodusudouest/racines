@@ -58,10 +58,14 @@
   let aConfirmer = $state('')
   const choix = (d) => (inverses[d.cle] ? { garder: d.retirer, retirer: d.garder, fiches: [d.fiches[1], d.fiches[0]] }
                                          : { garder: d.garder, retirer: d.retirer, fiches: d.fiches })
-  const fusionner = (d) => agir(d.cle, () => {
+  let visages = $state({})          // 0.5.1 : clé → question « quel visage Immich garder ? »
+  const fusionner = (d, immich = null) => agir(d.cle, async () => {
     const c = choix(d)
     aConfirmer = ''
-    return api.post('/api/doublons/fusionner', { garder: c.garder, retirer: c.retirer })
+    const r = await api.post('/api/doublons/fusionner', { garder: c.garder, retirer: c.retirer, immich })
+    if (r.choix) visages = { ...visages, [d.cle]: r.choix }
+    else { const v = { ...visages }; delete v[d.cle]; visages = v }
+    return r
   })
   const relier = (s) => agir(s.cle, () => api.post('/api/suggestions/accepter', { enfant: s.enfant, depuis: s.depuis, vers: s.vers }))
 
@@ -148,7 +152,22 @@
                 </div>
               {/each}
             </div>
-            {#if aConfirmer === d.cle}
+            {#if visages[d.cle]}
+              <div class="flex min-w-0 flex-col gap-2 rounded-lg bg-secondary px-3 py-3" role="group" aria-label="Choisir le visage Immich">
+                <p class="text-sm">{visages[d.cle].question}</p>
+                <div class="grid min-w-0 gap-2 sm:grid-cols-2">
+                  {#each visages[d.cle].options as o}
+                    <button class="flex min-h-14 min-w-0 items-center gap-3 rounded-xl border bg-card px-3 py-2 text-left hover:border-ring"
+                            disabled={enCours === d.cle || lectureSeule} onclick={() => fusionner(d, o.valeur)}>
+                      <img src={'/api/immich/vignette/' + o.immich} alt="" class="size-12 shrink-0 rounded-full bg-muted object-cover"
+                           onerror={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+                      <span class="min-w-0 break-words text-sm">{o.libelle}</span>
+                    </button>
+                  {/each}
+                </div>
+                <div><Button variant="ghost" class="h-10" onclick={() => { const v = { ...visages }; delete v[d.cle]; visages = v }}>Attendre</Button></div>
+              </div>
+            {:else if aConfirmer === d.cle}
               <div class="flex flex-wrap items-center gap-2 rounded-lg bg-secondary px-3 py-2" role="group" aria-label="Confirmer la fusion">
                 <span class="text-sm">Fusionner dans {c.fiches[0].nom} ?</span>
                 <Button disabled={enCours === d.cle || lectureSeule} onclick={() => fusionner(d)}>Fusionner</Button>

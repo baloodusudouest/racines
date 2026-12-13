@@ -29,6 +29,8 @@ services:
       - RACINES_GRAMPS_UTILISATEUR=racines
       - RACINES_GRAMPS_PASSWORD=${RACINES_GRAMPS_PASSWORD:-}
       - RACINES_GRAMPS_LIEN=${GRAMPSWEB_BASE_URL:-}        # 0.3.0 : bouton « Ouvrir dans Gramps » (vide = caché)
+      - RACINES_IMMICH_URL=http://immich_server:2283        # 0.5.1 : Immich vu depuis le conteneur
+      - RACINES_IMMICH_CLE=${RACINES_IMMICH_CLE:-}         # 0.5.1 : clé d'API Immich dédiée, person.read seulement
     volumes:
       - ${RACINES_DATA_DIR}:/data             # état de l'appli : sessions, reglages.json, bascule/ (instantanés bruts)
 

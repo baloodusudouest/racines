@@ -157,6 +157,21 @@ SERVICES.ajouter(
     reglage="RACINES_GRAMPS_URL, RACINES_GRAMPS_UTILISATEUR, RACINES_GRAMPS_PASSWORD",
     essai=lambda: _essai_bascule("gramps"),
 )
+def _essai_immich():
+    im = _immich_ou_rien()
+    if im is None:
+        raise RuntimeError("RACINES_IMMICH_CLE n'est pas renseignée.")
+    return True, im.essai()
+
+
+SERVICES.ajouter(
+    "immich", "Immich", genre="exterieur", cible=None,
+    lit="Le nom et la vignette d'une personne, pour choisir le visage à garder quand deux fiches sont fusionnées.",
+    ecrit="Rien, jamais.",
+    regle=lambda: bool(os.environ.get("RACINES_IMMICH_CLE")),
+    reglage="RACINES_IMMICH_URL, RACINES_IMMICH_CLE",
+    essai=_essai_immich,
+)
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier (la garde ne voit pas ces deux routes).
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
 
@@ -271,10 +286,25 @@ def _gramps():
     return ETAT["gramps"]
 
 
+def _immich_ou_rien():
+    """0.5.1 : Immich en lecture (RACINES_IMMICH_CLE) ; None s'il n'est pas configuré."""
+    fabrique = ETAT.get("fabrique_immich")          # les tests y mettent un faux Immich
+    if fabrique:
+        return fabrique()
+    cle = os.environ.get("RACINES_IMMICH_CLE", "")
+    if not cle:
+        return None
+    if "immich" not in ETAT:
+        from .immich import Immich
+        ETAT["immich"] = Immich(os.environ.get("RACINES_IMMICH_URL", "http://immich_server:2283"), cle)
+    return ETAT["immich"]
+
+
 def _atelier() -> Atelier:
     if "atelier" not in ETAT:
         cfg: Config = ETAT["cfg"]
-        ETAT["atelier"] = Atelier(_gramps(), Journal(cfg.data / "journal.sqlite"), lecture_seule=cfg.lecture_seule)
+        ETAT["atelier"] = Atelier(_gramps(), Journal(cfg.data / "journal.sqlite"), lecture_seule=cfg.lecture_seule,
+                                  immich=_immich_ou_rien())
     return ETAT["atelier"]
 
 
@@ -412,7 +442,19 @@ def a_traiter():
 @app.post("/api/doublons/fusionner")
 def fusionner(corps: dict = Body(...)):
     exiger_ecriture("Gramps")
-    return _avec_fiche(_atelier().fusionner(str(corps.get("garder", "")), str(corps.get("retirer", ""))))
+    return _avec_fiche(_atelier().fusionner(str(corps.get("garder", "")), str(corps.get("retirer", "")),
+                                            immich=corps.get("immich")))
+
+
+@app.get("/api/immich/vignette/{pid}")
+def vignette_immich(pid: str):
+    """0.5.1 : vignette d'une personne d'Immich (choix du visage dans une fusion)."""
+    from fastapi.responses import Response
+    im = _immich_ou_rien()
+    v = im.vignette(pid) if im else None
+    if not v:
+        raise HTTPException(404, "Vignette introuvable.")
+    return Response(content=v[0], media_type=v[1], headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/api/suggestions")
