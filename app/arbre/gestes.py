@@ -23,6 +23,7 @@ from .modele import Arbre, sans_accents, texte_type
 
 FEMME, HOMME, INCONNU, AUTRE = 0, 1, 2, 3
 NOUVELLE = "nouvelle"
+ATTRIBUT_FUSION = "id fusionné"     # 0.5.0 : identifiant que carnet connaissait pour une fiche fusionnée (carnet 3.18)
 
 
 class Refus(Exception):
@@ -597,6 +598,136 @@ class Atelier:
         autres = [arbre.nom(x) for x in arbre.parents_de_famille(g)]
         nom = arbre.nom(enfant) if enfant in arbre.personnes else "Une personne"
         return self.jouer(f"{nom} : aussi l'enfant de {' et '.join(autres) or 'un couple'}", enfant, calcul)
+
+    # ---------------------------------------------------------------- fusion (0.5.0)
+    def fusionner(self, garder: str, retirer: str) -> dict:
+        """Deux fiches de la même personne → une seule (choix de Julien, 13/12/2026 : la plus complète, complétée par
+        l'autre ; carnet suit la fusion). Racines fusionne lui-même, geste par geste, et non par la fusion de Gramps Web
+        (`POST /people/<a>/merge/<b>` ne rend pas sa transaction : Annuler serait impossible) :
+        1. familles où la fiche retirée est parent → la fiche gardée prend sa place ;
+        2. familles où elle est enfant → la fiche gardée y entre (une seule fois) ;
+        3. la fiche gardée reprend ce qui lui manque : naissance, décès, surnom, genre, liens Immich / carnet /
+           treemich ; l'identifiant que carnet connaissait pour la fiche retirée est gardé en attribut « id fusionné »
+           (carnet 3.18 le reconnaît) ;
+        4. la fiche retirée est supprimée, ses événements orphelins aussi ;
+        5. familles en double (mêmes parents) réunies ; familles à un seul membre supprimées."""
+        def calcul(arbre: Arbre, ex: Execution) -> str:
+            if garder == retirer or garder not in arbre.personnes or retirer not in arbre.personnes:
+                raise Refus("Ces deux fiches ne sont plus dans l'arbre : la liste va se relire.")
+            ag, ar = arbre.attributs(garder), arbre.attributs(retirer)
+            if ag.get("carnet") and ar.get("carnet") and ag["carnet"] != ar["carnet"]:
+                raise Refus("Fusion refusée : les deux fiches sont reliées à deux fiches carnet différentes.")
+            if ag.get("Immich") and ar.get("Immich") and ag["Immich"] != ar["Immich"]:
+                raise Refus("Fusion refusée : les deux fiches sont reliées à deux visages Immich différents ; "
+                            "fusionne d'abord les visages dans Immich.")
+            pr = arbre.personnes[retirer]
+            touchees = list(pr.get("family_list") or []) + list(pr.get("parent_family_list") or [])
+
+            # 1. comme parent
+            for fh in list(pr.get("family_list") or []):
+                def remplacer(o: dict) -> None:
+                    for cle in ("father_handle", "mother_handle"):
+                        if o.get(cle) == retirer:
+                            autre = o.get("mother_handle" if cle == "father_handle" else "father_handle")
+                            o[cle] = None if autre == garder else garder
+                ex.maj("families", fh, remplacer)
+            # 2. comme enfant
+            for fh in list(pr.get("parent_family_list") or []):
+                def enfant(o: dict) -> None:
+                    refs = o.get("child_ref_list") or []
+                    deja = any(r.get("ref") == garder for r in refs)
+                    o["child_ref_list"] = [r for r in refs if r.get("ref") != retirer] + \
+                        ([] if deja else [{"_class": "ChildRef", "ref": garder}])
+                ex.maj("families", fh, enfant)
+            # 3. compléter la fiche gardée
+            a = Arbre.lire(self.g)
+            pg2, pr2 = a.personnes[garder], a.personnes[retirer]
+            repris: set[str] = set()
+            ajouts: list[dict] = []
+            for index in ("birth_ref_index", "death_ref_index"):
+                ev = a.evenement(pr2, index)
+                if a.evenement(pg2, index) is None and ev:
+                    ajouts.append({"_class": "EventRef", "ref": ev["handle"], "role": "Primary"})
+                    repris.add(ev["handle"])
+            nouveaux_attributs: list[dict] = []
+            for cle in ("Immich", "carnet"):
+                if ar.get(cle) and not ag.get(cle):
+                    nouveaux_attributs.append({"_class": "Attribute", "type": cle, "value": ar[cle]})
+            if ar.get("treemich") and not ag.get("treemich"):
+                nouveaux_attributs.append({"_class": "Attribute", "type": "treemich", "value": ar["treemich"]})
+            else:
+                nouveaux_attributs.append({"_class": "Attribute", "type": ATTRIBUT_FUSION,
+                                           "value": ar.get("treemich") or retirer})
+            for x in pr2.get("attribute_list") or []:          # fusions plus anciennes de la fiche retirée
+                if texte_type(x.get("type")) == ATTRIBUT_FUSION:
+                    nouveaux_attributs.append({"_class": "Attribute", "type": ATTRIBUT_FUSION, "value": x.get("value")})
+            nick_r = ((pr2.get("primary_name") or {}).get("nick") or "").strip()
+            genre_r = pr2.get("gender", INCONNU)
+
+            def completer(o: dict) -> None:
+                o.setdefault("event_ref_list", []).extend(ajouts)
+                o.setdefault("attribute_list", []).extend(nouveaux_attributs)
+                n = o.setdefault("primary_name", {"_class": "Name"})
+                if nick_r and not (n.get("nick") or "").strip():
+                    n["nick"] = nick_r
+                if o.get("gender", INCONNU) == INCONNU and genre_r != INCONNU:
+                    o["gender"] = genre_r
+            ex.maj("people", garder, completer)
+            # 4. la fiche retirée, puis ses événements orphelins
+            evenements = [r["ref"] for r in pr2.get("event_ref_list") or [] if r.get("ref") not in repris]
+            ex.suppr("people", retirer)
+            apres = Arbre.lire(self.g)
+            cites = {r.get("ref") for o in list(apres.personnes.values()) + list(apres.familles.values())
+                     for r in o.get("event_ref_list") or []}
+            for ev in evenements:
+                if ev in apres.evenements and ev not in cites:
+                    ex.suppr("events", ev)
+            # 5. familles en double, familles vides
+            self._dedoubler(ex, garder)
+            self._nettoyer(ex, touchees)
+            return garder
+        a = Arbre.lire(self.g)
+        noms = " et ".join(a.nom(x) if x in a.personnes else "une fiche" for x in (garder, retirer))
+        return self.jouer(f"Fusion de {noms}", garder, calcul)
+
+    def _dedoubler(self, ex: Execution, h: str) -> None:
+        """Réunit les familles qui ont exactement les mêmes parents, autour de h (comme parent ou comme enfant)."""
+        for _ in range(10):
+            a = Arbre.lire(self.g)
+            if h not in a.personnes:
+                return
+            familles = a.familles_comme_parent(h) + a.familles_de_parents(h)
+            groupes: dict[frozenset, list[dict]] = {}
+            for f in familles:
+                groupes.setdefault(frozenset(a.parents_de_famille(f)), [])
+                if f not in groupes[frozenset(a.parents_de_famille(f))]:
+                    groupes[frozenset(a.parents_de_famille(f))].append(f)
+            double = next(((cle, fs) for cle, fs in groupes.items() if len(fs) > 1 and cle), None)
+            if not double:
+                return
+            fa, fb = double[1][0], double[1][1]
+            enfants = [e for e in a.enfants_de_famille(fb) if e not in a.enfants_de_famille(fa)]
+            types_a = {texte_type((a.evenements.get(r.get("ref")) or {}).get("type")) for r in fa.get("event_ref_list") or []}
+            deplaces = [r for r in fb.get("event_ref_list") or []
+                        if texte_type((a.evenements.get(r.get("ref")) or {}).get("type")) not in types_a]
+            restants = [r.get("ref") for r in fb.get("event_ref_list") or [] if r not in deplaces]
+            marie = "Married" in (texte_type(fa.get("type")), texte_type(fb.get("type")))
+            ex.maj("families", fb["handle"], lambda o: o.update(
+                child_ref_list=[], event_ref_list=[r for r in o.get("event_ref_list") or [] if r.get("ref") in restants]))
+
+            def reunir(o: dict) -> None:
+                o.setdefault("child_ref_list", []).extend({"_class": "ChildRef", "ref": e} for e in enfants)
+                o.setdefault("event_ref_list", []).extend(deplaces)
+                if marie:
+                    o["type"] = "Married"
+            ex.maj("families", fa["handle"], reunir)
+            for ev in restants:
+                if ev in a.evenements:
+                    ex.suppr("events", ev)
+            ex.suppr("families", fb["handle"])
+
+    def ecarter_doublon(self, cle: str) -> None:
+        self.journal.ecarter(cle)
 
     # ---------------------------------------------------------------- couple
     def couple(self, famille: str, d: dict) -> dict:

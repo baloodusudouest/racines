@@ -1,5 +1,17 @@
 # Journal des versions — Racines
 
+## 0.5.0 — 13/12/2026 — doublons et fusion
+
+- Demande de Julien : proposer de fusionner deux fiches, ou dire qu'il s'agit de deux personnes différentes.
+- **Doublons probables** (À traiter, et bandeau sur la fiche) : même nom, majuscules et accents ignorés (sauf deux
+  années de naissance différentes), ou même lien Immich. Les deux fiches côte à côte ; la plus complète est proposée à
+  garder (« Garder plutôt l'autre » possible) ; « Fusionner… » (confirmé) ou « Personnes différentes » (écarté).
+- **Fusion par Racines lui-même**, geste par geste (la fusion de Gramps Web ne rend pas sa transaction : Annuler serait
+  impossible) : la fiche gardée prend la place de l'autre dans toutes ses familles, reprend naissance, décès, surnom,
+  genre, liens Immich / carnet / treemich, et garde l'identifiant que carnet connaissait pour l'autre (attribut
+  « id fusionné », lu par carnet 3.18) ; la fiche retirée et ses événements orphelins sont supprimés ; les familles en
+  double (mêmes parents) sont réunies. Refus si deux fiches carnet ou deux visages Immich différents. Annulable.
+
 ## 0.4.0 — 13/12/2026 — À traiter (nettoyage d'après bascule)
 
 - Demande de Julien : un écran **À traiter** pour régler les « À vérifier » de la bascule. Relu en direct dans Gramps

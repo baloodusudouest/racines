@@ -473,3 +473,72 @@ def test_040_a_traiter_noms_et_liens(api, mem):
     for x in r["liens"]:
         api.post("/api/suggestions/ecarter", json={"cle": x["cle"]})
     assert api.get("/api/a-traiter").json()["total"] == 0
+
+
+# ------------------------------------------------------------------ 0.5.0 : doublons et fusion
+def _doublon_de_denis(atelier, mem):
+    """Une 2e fiche « denis orme » (sans date), enfant de Gaëlle, mariée à Olga, avec un lien Immich et un treemich."""
+    r = atelier.creer({"prenoms": "denis", "nom": "Orme", "surnom": "Dédé"})
+    d2 = r["poignee"]
+    mem.modifier_a_cote("Person", d2, attribute_list=[{"_class": "Attribute", "type": "treemich", "value": "t-d2"},
+                                                      {"_class": "Attribute", "type": "Immich", "value": "im-d2"}])
+    atelier.lier(d2, "parent", cible="pg", famille="nouvelle")
+    atelier.lier(d2, "conjoint", cible="po")
+    mem.modifier_a_cote("Person", "pd", attribute_list=[{"_class": "Attribute", "type": "treemich", "value": "t-d1"}])
+    return d2
+
+
+def test_050_doublons_detectes(atelier, mem):
+    d2 = _doublon_de_denis(atelier, mem)
+    d = arbre(mem).doublons()
+    assert len(d) == 1 and d[0]["pourquoi"] == "même nom"
+    assert d[0]["garder"] in ("pd", d2) and {d[0]["garder"], d[0]["retirer"]} == {"pd", d2}
+    atelier.modifier(d2, {"naissance": {"date": "1970"}})             # années différentes : plus un doublon
+    assert arbre(mem).doublons() == []
+    mem.modifier_a_cote("Person", "pc", attribute_list=[{"_class": "Attribute", "type": "Immich", "value": "im-d2"}])
+    assert [x["pourquoi"] for x in arbre(mem).doublons()] == ["même visage Immich"]
+
+
+def test_050_fusion_reprend_tout_et_s_annule(atelier, mem):
+    d2 = _doublon_de_denis(atelier, mem)
+    avant = mem.instantane()
+    r = atelier.fusionner("pd", d2)
+    assert d2 not in mem.objets["Person"]
+    f = fiche(mem, "pd")
+    assert noms(f["parents"]) == ["Armand ORME", "Berthe ORME", "Gaëlle FRÊNE"]
+    assert noms(f["conjoints"]) == ["Olga CYPRÈS"] and f["surnom"] == "Dédé"
+    assert f["naissance_detail"]["date"] == "1968"                    # la sienne gardée
+    attributs = {(a["type"], a["value"]) for a in mem.objets["Person"]["pd"]["attribute_list"]}
+    assert ("Immich", "im-d2") in attributs and ("id fusionné", "t-d2") in attributs and ("treemich", "t-d1") in attributs
+    assert arbre(mem).doublons() == []
+    atelier.annuler(r["geste"])
+    assert mem.instantane() == avant
+
+
+def test_050_fusion_reunit_les_familles_en_double(atelier, mem):
+    r = atelier.creer({"prenoms": "Camille", "nom": "ORME"})
+    c2 = r["poignee"]
+    atelier.lier(c2, "parent", cible="pa", famille="nouvelle")       # Camille bis, enfant d'Armand seul
+    atelier.lier(c2, "parent", cible="pb")                            # puis de Berthe : famille (Armand, Berthe) en double
+    assert len([f for f in mem.objets["Family"].values()
+                if {f["father_handle"], f["mother_handle"]} == {"pa", "pb"}]) == 2
+    atelier.fusionner("pc", c2)
+    doubles = [f for f in mem.objets["Family"].values() if {f["father_handle"], f["mother_handle"]} == {"pa", "pb"}]
+    assert len(doubles) == 1 and doubles[0]["type"] == "Married"
+    assert sorted(r["ref"] for r in doubles[0]["child_ref_list"]) == ["pc", "pd"]
+
+
+def test_050_fusion_refusee_si_deux_fiches_carnet(atelier, mem):
+    for h, v in (("pc", "c-1"), ("pd", "c-2")):
+        mem.modifier_a_cote("Person", h, attribute_list=[{"_class": "Attribute", "type": "carnet", "value": v}])
+    with pytest.raises(Refus, match="carnet"):
+        atelier.fusionner("pc", "pd")
+
+
+def test_050_api_a_traiter_doublons_et_personnes_differentes(api, mem):
+    r = api.post("/api/personnes", json={"prenoms": "Hugo", "nom": "frene"}).json()
+    d = api.get("/api/a-traiter").json()["doublons"]
+    assert len(d) == 1 and {d[0]["garder"], d[0]["retirer"]} == {"ph", r["poignee"]}
+    assert api.get("/api/personnes/ph").json()["doublons"]
+    api.post("/api/suggestions/ecarter", json={"cle": d[0]["cle"]})          # « Personnes différentes »
+    assert api.get("/api/a-traiter").json()["doublons"] == []

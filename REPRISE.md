@@ -3,6 +3,14 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.5.0 : doublons et fusion
+
+- `modele.doublons`, `modele.richesse`, `gestes.fusionner`, `gestes._dedoubler`, route `/api/doublons/fusionner`,
+  section Doublons de `pages/ATraiter.svelte`, bandeau de la fiche. Attribut `id fusionné` (carnet 3.18 :
+  `GrampsArbre.alias`, `Carnet.liaison(s)` traduisent l'ancien identifiant). Reste : si les deux fiches étaient reliées
+  à deux contacts carnet différents (sans attribut « carnet » dans Gramps), Racines ne le voit pas encore. Jamais
+  essayé sur la vraie installation.
+
 ## État (13/12/2026) — 0.4.0 : À traiter (noms à séparer, liens suggérés)
 
 - `modele.noms_a_separer`, `modele.suggestions`, route `/api/a-traiter`, écran `pages/ATraiter.svelte`. Clés écartées

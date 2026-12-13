@@ -229,3 +229,17 @@ def test_040_a_traiter(navigateur, adresse, taille):
     sans_debordement(page)
     assert erreurs == []
     page.close()
+
+
+def test_050_doublon_fusionne_depuis_a_traiter(navigateur, adresse):
+    from app import main
+    main._atelier().creer({"prenoms": "Olga", "nom": "cyprès"})
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "a-traiter")
+    page.get_by_role("region", name="Doublons probables").wait_for()
+    page.get_by_role("button", name="Garder plutôt l'autre").first.click()
+    page.get_by_role("button", name="Fusionner…").first.click()
+    page.get_by_role("group", name="Confirmer la fusion").get_by_role("button", name="Fusionner").click()
+    page.get_by_text("Fusion de").first.wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()

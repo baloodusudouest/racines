@@ -53,6 +53,16 @@
   const separer = (n) => agir(n.cle, () => api.put('/api/personnes/' + n.poignee,
     { prenoms: saisies[n.cle].prenoms, nom: saisies[n.cle].nom_famille }))
   const ecarter = (cle) => agir(cle, () => api.post('/api/suggestions/ecarter', { cle }))
+  // 0.5.0 : doublons — garder la plus complète (proposée), ou l'autre ; fusion confirmée, annulable
+  let inverses = $state({})         // clé → true : garder l'autre fiche
+  let aConfirmer = $state('')
+  const choix = (d) => (inverses[d.cle] ? { garder: d.retirer, retirer: d.garder, fiches: [d.fiches[1], d.fiches[0]] }
+                                         : { garder: d.garder, retirer: d.retirer, fiches: d.fiches })
+  const fusionner = (d) => agir(d.cle, () => {
+    const c = choix(d)
+    aConfirmer = ''
+    return api.post('/api/doublons/fusionner', { garder: c.garder, retirer: c.retirer })
+  })
   const relier = (s) => agir(s.cle, () => api.post('/api/suggestions/accepter', { enfant: s.enfant, depuis: s.depuis, vers: s.vers }))
 
   const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring'
@@ -68,15 +78,18 @@
 {:else if !donnees}
   <Attente forme="liste" nombre={5} libelle="Lecture de l'arbre…" />
 {:else if donnees.total === 0}
-  <Vide titre="Rien à traiter : l'arbre est propre." texte="Les doublons, désaccords de dates, visages Immich et fiches carnet viendront ici plus tard." ton="calme" />
+  <Vide titre="Rien à traiter : l'arbre est propre." texte="Les désaccords de dates, visages Immich et fiches carnet viendront ici plus tard." ton="calme" />
 {:else}
-  <div class="mb-6 grid grid-cols-2 gap-3">
+  <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
     <!-- pas de lien « #noms » : le hachage sert à la navigation de l'appli -->
     <button class="block text-left" onclick={() => document.getElementById('noms')?.scrollIntoView({ behavior: 'smooth' })}>
       <Tuile etiquette="Noms à séparer" accent={donnees.noms.length > 0}><p class="chiffre text-4xl">{donnees.noms.length}</p></Tuile>
     </button>
     <button class="block text-left" onclick={() => document.getElementById('liens')?.scrollIntoView({ behavior: 'smooth' })}>
       <Tuile etiquette="Liens suggérés"><p class="chiffre text-4xl">{donnees.liens.length}</p></Tuile>
+    </button>
+    <button class="block text-left" onclick={() => document.getElementById('doublons')?.scrollIntoView({ behavior: 'smooth' })}>
+      <Tuile etiquette="Doublons probables"><p class="chiffre text-4xl">{donnees.doublons.length}</p></Tuile>
     </button>
   </div>
 
@@ -104,6 +117,50 @@
               <Button variant="outline" class="h-10" disabled={enCours === n.cle || lectureSeule} onclick={() => separer(n)}>Enregistrer</Button>
               <Button variant="ghost" class="h-10" disabled={enCours === n.cle} onclick={() => ecarter(n.cle)}>Laisser ainsi</Button>
             </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if donnees.doublons.length}
+    <section id="doublons" class="mb-6 flex min-w-0 flex-col gap-3" aria-labelledby="titre-doublons">
+      <div>
+        <h2 id="titre-doublons" class="text-lg font-semibold">Doublons probables</h2>
+        <p class="text-sm text-muted-foreground">Même nom ou même visage Immich. « Fusionner » garde la fiche marquée et lui ajoute ce que l'autre sait en plus : liens, dates, lien Immich, et l'identifiant que carnet connaît (annulable). « Personnes différentes » : la paire ne revient plus.</p>
+      </div>
+      <ul class="flex flex-col gap-2">
+        {#each donnees.doublons as d (d.cle)}
+          {@const c = choix(d)}
+          <li class="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4">
+            <p class="text-sm text-muted-foreground">{d.pourquoi}</p>
+            <div class="grid min-w-0 gap-2 sm:grid-cols-2">
+              {#each c.fiches as x, i}
+                <div class={'flex min-w-0 flex-col gap-1 rounded-xl border p-3 ' + (i === 0 ? 'border-primary/60' : '')}>
+                  <span class="etiquette">{i === 0 ? 'Gardée' : 'Fusionnée dans l\'autre'}</span>
+                  <a href={'#/personne/' + x.poignee} class="break-words font-medium hover:underline">{x.nom}</a>
+                  <span class="text-sm text-muted-foreground">
+                    {[x.naissance && 'naissance ' + x.naissance, x.lieu_naissance, x.deces && 'décès ' + x.deces].filter(Boolean).join(' · ') || 'aucune date'}
+                  </span>
+                  <span class="text-sm text-muted-foreground">
+                    {x.liens} lien{x.liens > 1 ? 's' : ''} de famille{x.liens_maison.length ? ' · relié à ' + x.liens_maison.join(', ') : ''}
+                  </span>
+                </div>
+              {/each}
+            </div>
+            {#if aConfirmer === d.cle}
+              <div class="flex flex-wrap items-center gap-2 rounded-lg bg-secondary px-3 py-2" role="group" aria-label="Confirmer la fusion">
+                <span class="text-sm">Fusionner dans {c.fiches[0].nom} ?</span>
+                <Button disabled={enCours === d.cle || lectureSeule} onclick={() => fusionner(d)}>Fusionner</Button>
+                <Button variant="outline" onclick={() => (aConfirmer = '')}>Attendre</Button>
+              </div>
+            {:else}
+              <div class="flex flex-wrap items-center gap-2">
+                <Button variant="outline" class="h-10" disabled={enCours === d.cle || lectureSeule} onclick={() => (aConfirmer = d.cle)}>Fusionner…</Button>
+                <Button variant="ghost" class="h-10" disabled={enCours === d.cle} onclick={() => ecarter(d.cle)}>Personnes différentes</Button>
+                <Button variant="ghost" class="h-10" onclick={() => (inverses[d.cle] = !inverses[d.cle])}>Garder plutôt l'autre</Button>
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>

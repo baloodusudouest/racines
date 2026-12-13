@@ -334,6 +334,7 @@ def _completer(arbre: Arbre, h: str) -> dict:
     f["lien_gramps"] = _lien_gramps(f["gramps_id"])
     ecartees = _atelier().journal.ecartees()
     f["suggestions"] = [s for s in f["suggestions"] if s["cle"] not in ecartees]
+    f["doublons"] = [d for d in f["doublons"] if d["cle"] not in ecartees]
     return f
 
 
@@ -404,7 +405,14 @@ def a_traiter():
     ecartees = _atelier().journal.ecartees()
     noms = [x for x in arbre.noms_a_separer() if x["cle"] not in ecartees]
     liens = [s for s in arbre.suggestions() if s["cle"] not in ecartees]
-    return {"noms": noms, "liens": liens, "total": len(noms) + len(liens)}
+    doublons = [d for d in arbre.doublons() if d["cle"] not in ecartees]       # 0.5.0
+    return {"noms": noms, "liens": liens, "doublons": doublons, "total": len(noms) + len(liens) + len(doublons)}
+
+
+@app.post("/api/doublons/fusionner")
+def fusionner(corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().fusionner(str(corps.get("garder", "")), str(corps.get("retirer", ""))))
 
 
 @app.get("/api/suggestions")

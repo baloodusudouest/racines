@@ -130,6 +130,13 @@ class Arbre:
 
     # ------------------------------------------------------------ fiche
     def fiche(self, h: str) -> dict:
+        f = self.fiche_sans_suggestions(h)
+        f["suggestions"] = [s for s in self.suggestions()
+                            if h in (s["enfant"], s["parent"], s["conjoint"], s.get("temoin"))]
+        f["doublons"] = [d for d in self.doublons() if h in (d["garder"], d["retirer"])]
+        return f
+
+    def fiche_sans_suggestions(self, h: str) -> dict:
         p = self.personnes[h]
         n = p.get("primary_name") or {}
         parents, freres, conjoints, enfants = [], [], [], []
@@ -179,8 +186,6 @@ class Arbre:
             "parents": parents, "conjoints": conjoints, "enfants": enfants, "freres": freres,
             "familles_comme_parent": [{"famille": f["handle"], "libelle": self.libelle_famille(f, h)}
                                       for f in self.familles_comme_parent(h)],
-            "suggestions": [s for s in self.suggestions()
-                            if h in (s["enfant"], s["parent"], s["conjoint"], s.get("temoin"))],
         }
 
     # ------------------------------------------------------------ À traiter (0.4.0)
@@ -198,6 +203,57 @@ class Arbre:
             sortie.append({"cle": f"nom|{h}", "poignee": h, "nom": self.nom(h),
                            "prenoms": " ".join(mots[:-1]), "nom_famille": mots[-1]})
         return sorted(sortie, key=lambda x: sans_accents(x["nom"]))
+
+    # ------------------------------------------------------------ doublons (0.5.0)
+    def richesse(self, h: str) -> int:
+        """Ce qu'une fiche sait : sert à proposer laquelle garder dans une fusion (la plus complète)."""
+        p = self.personnes[h]
+        n = p.get("primary_name") or {}
+        f = self.fiche_sans_suggestions(h)
+        points = sum(1 for x in (f["naissance_detail"]["date"], f["naissance_detail"]["lieu"], f["deces_detail"]["date"],
+                                 f["deces_detail"]["lieu"], n.get("nick"), f["nom_famille"]) if x)
+        points += 2 * len(f["liens_maison"]) + len(f["parents"]) + len(f["conjoints"]) + len(f["enfants"])
+        points += 1 if p.get("gender", 2) != 2 else 0
+        return points
+
+    def doublons(self) -> list[dict]:
+        """Paires probables (choix de Julien, 13/12/2026) : même nom, majuscules et accents ignorés — sauf si les deux
+        ont une année de naissance et qu'elles diffèrent — ou même lien Immich. La fiche proposée à garder est la plus
+        complète."""
+        par_nom: dict[str, list[str]] = {}
+        par_immich: dict[str, list[str]] = {}
+        for h in self.personnes:
+            par_nom.setdefault(" ".join(sans_accents(self.nom(h)).split()), []).append(h)
+            im = self.attributs(h).get("Immich")
+            if im:
+                par_immich.setdefault(im, []).append(h)
+        paires: dict[tuple, str] = {}
+        for nom, hs in par_nom.items():
+            if nom in ("", "sans nom") or len(hs) < 2:
+                continue
+            for i, a in enumerate(sorted(hs)):
+                for b in sorted(hs)[i + 1:]:
+                    na = dates.annee((self.evenement(self.personnes[a], "birth_ref_index") or {}).get("date"))
+                    nb = dates.annee((self.evenement(self.personnes[b], "birth_ref_index") or {}).get("date"))
+                    if na and nb and na != nb:
+                        continue
+                    paires[(a, b)] = "même nom"
+        for hs in par_immich.values():
+            for i, a in enumerate(sorted(hs)):
+                for b in sorted(hs)[i + 1:]:
+                    paires[(a, b)] = "même visage Immich" if (a, b) not in paires else "même nom et même visage Immich"
+        sortie = []
+        for (a, b), pourquoi in sorted(paires.items()):
+            garder, retirer = (a, b) if self.richesse(a) >= self.richesse(b) else (b, a)
+            sortie.append({"cle": f"doublon|{a}|{b}", "pourquoi": pourquoi, "garder": garder, "retirer": retirer,
+                           "fiches": [self._carte(garder), self._carte(retirer)]})
+        return sortie
+
+    def _carte(self, h: str) -> dict:
+        f = self.fiche_sans_suggestions(h)
+        liens = len(f["parents"]) + len(f["conjoints"]) + len(f["enfants"])
+        return {**self.resume(h), "liens": liens, "liens_maison": sorted(f["liens_maison"]),
+                "lieu_naissance": f["naissance_detail"]["lieu"], "surnom": f["surnom"]}
 
     # ------------------------------------------------------------ suggestions (0.3.2)
     def suggestions(self) -> list[dict]:

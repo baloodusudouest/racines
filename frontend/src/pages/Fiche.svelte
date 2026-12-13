@@ -166,6 +166,12 @@
   </header>
 
   {#if message}<p class="mb-4 rounded-xl border border-destructive/50 px-4 py-2 text-sm" role="alert">{message}</p>{/if}
+  {#if f.doublons?.length}
+    <p class="mb-4 rounded-xl border border-primary/50 px-4 py-2 text-sm" role="status">
+      Doublon probable : {f.doublons.map((d) => d.fiches.map((x) => x.nom).join(' et ')).join(' ; ')}.
+      <a href="#/a-traiter" class="underline">Fusionner ou séparer dans À traiter</a>
+    </p>
+  {/if}
 
   <div class="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
     <!-- Identité -->
