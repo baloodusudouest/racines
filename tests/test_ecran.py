@@ -298,6 +298,7 @@ def test_060_appui_long_puis_toucher_relie(navigateur, adresse):
     page, erreurs = ouvrir(navigateur, adresse, "pc", "arbre/pa", tolere=VIGNETTES)
     tom = page.get_by_role("button", name="Tom ESSAI").first
     tom.wait_for()
+    tom.scroll_into_view_if_needed()          # la ligne d'Armand déborde du cadre quand d'autres tests l'ont remplie
     boite = tom.bounding_box()
     page.mouse.move(boite["x"] + 20, boite["y"] + 20)
     page.mouse.down()
