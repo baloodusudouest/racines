@@ -12,7 +12,7 @@
 
   let { poignee = '', ondeconnecte, lectureSeule = false } = $props()
 
-  const L = 168, H = 64, GX = 14, GY = 58, MARGE = 12, R = 20
+  const L = 176, H = 74, GX = 14, GY = 56, MARGE = 12, R = 20
 
   let vue = $state(null)
   let erreur = $state('')
@@ -264,8 +264,13 @@
                      preserveAspectRatio="xMidYMid slice" onerror={(e) => (e.currentTarget.style.visibility = "hidden")} />
             {/if}
           </g>
-          <text x={10 + 2 * R + 10} y={H / 2 - 4} font-size="13" fill="var(--foreground)">{court(c.nom)}</text>
-          <text x={10 + 2 * R + 10} y={H / 2 + 13} font-size="11" fill="var(--muted-foreground)">
+          <!-- 0.6.1 (demande de Julien) : prénom et nom sur deux lignes ; nom complet au survol -->
+          <title>{c.nom}{c.vie ? ' — ' + c.vie : ''}</title>
+          <text x={10 + 2 * R + 10} y={H / 2 - 12} font-size="13" fill="var(--foreground)">{court(c.prenoms || c.nom, 15)}</text>
+          {#if c.prenoms && c.nom_famille}
+            <text x={10 + 2 * R + 10} y={H / 2 + 4} font-size="13" font-weight="600" fill="var(--foreground)">{court(c.nom_famille, 12)}</text>
+          {/if}
+          <text x={10 + 2 * R + 10} y={H / 2 + 21} font-size="11" fill="var(--muted-foreground)">
             {c.vie}{c.role === 'demi' ? (c.vie ? ' · ' : '') + 'demi' : ''}
           </text>
         </g>

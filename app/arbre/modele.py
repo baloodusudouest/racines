@@ -199,7 +199,10 @@ class Arbre:
         r = self.resume(h)
         n, d = dates.annee_texte(r["naissance"]), dates.annee_texte(r["deces"])
         vie = f"{n} – {d}" if d else (n or ("†" if r["decede"] else ""))
-        return {"poignee": h, "nom": r["nom"], "genre": r["genre"], "vie": vie, "role": role,
+        n_ = self.personnes[h].get("primary_name") or {}
+        nom_famille = " ".join(s.get("surname", "") for s in n_.get("surname_list") or [] if s.get("surname"))
+        return {"poignee": h, "nom": r["nom"], "prenoms": (n_.get("first_name") or "").strip(),
+                "nom_famille": nom_famille.strip(), "genre": r["genre"], "vie": vie, "role": role,
                 "immich": self.attributs(h).get("Immich") or ""}
 
     def autour(self, centre: str) -> dict:

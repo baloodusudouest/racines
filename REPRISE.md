@@ -3,6 +3,8 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.6.1 : prénom et nom sur deux lignes dans les cases de l'arbre (`case()` rend `prenoms` et `nom_famille`).
+
 ## État (13/12/2026) — 0.6.0 : tranche 3, l'arbre 2D
 
 - `modele.autour` (rangs −2…+2, familles à tracer), `dates.annee_texte`, routes `/api/arbre`, `/api/arbre/{h}`,

@@ -1,5 +1,10 @@
 # Journal des versions — Racines
 
+## 0.6.1 — 13/12/2026 — prénom et nom sur deux lignes dans l'arbre
+
+- Demande de Julien : les noms longs débordaient des cases. Prénom sur une ligne, nom (en gras) sur la suivante,
+  années dessous ; coupés par « … » au besoin, nom complet au survol. Cases un peu plus grandes.
+
 ## 0.6.0 — 13/12/2026 — tranche 3 : l'arbre 2D
 
 - Onglet **Arbre**, premier écran : l'arbre de travail centré sur une personne (choix de Julien) : 2 générations
