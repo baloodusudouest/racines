@@ -624,3 +624,73 @@ def test_052_demi_frere_par_le_parent_commun(atelier, mem):
     assert mem.instantane() == avant
     with pytest.raises(Refus, match="n'est pas parent"):
         atelier.demi("pc", "ph", "pa")
+
+
+# ------------------------------------------------------------------ 0.5.3 : revue d'Ultron
+def test_053_pere_et_fils_de_meme_nom_ni_doublon_ni_fusion(atelier, mem):
+    r = atelier.creer({"prenoms": "Armand", "nom": "ORME"})                  # le fils, même nom, sans date
+    atelier.lier("pa", "enfant", cible=r["poignee"], famille="fab")
+    assert arbre(mem).doublons() == []
+    with pytest.raises(Refus, match="parent et enfant"):
+        atelier.fusionner("pa", r["poignee"])
+
+
+def test_053_erreur_imprevue_defait_le_geste(atelier, mem, monkeypatch):
+    avant = mem.instantane()
+    vrai = atelier._nettoyer
+
+    def boum(ex, familles):
+        raise KeyError("imprévu")
+    monkeypatch.setattr(atelier, "_nettoyer", boum)
+    with pytest.raises(KeyError):
+        atelier.delier("ph", "parent", "pg")
+    assert mem.instantane() == avant and atelier.journal.liste() == []
+    monkeypatch.setattr(atelier, "_nettoyer", vrai)
+
+
+def test_053_annuler_refuse_si_un_objet_cree_sert_ailleurs(atelier, mem):
+    g1 = atelier.creer({"prenoms": "Zoé", "nom": "PIN", "naissance": {"date": "1950", "lieu": "Montval"}})
+    atelier.creer({"prenoms": "Yann", "nom": "PIN", "naissance": {"date": "1952", "lieu": "Montval"}})   # même lieu
+    with pytest.raises(Refus, match="sert depuis ailleurs"):
+        atelier.annuler(g1["geste"])
+
+
+def test_053_fusion_garde_l_ancienne_poignee_pour_carnet(atelier, mem):
+    r = atelier.creer({"prenoms": "Denis", "nom": "ORME"})
+    mem.modifier_a_cote("Person", "pd", attribute_list=[])
+    mem.modifier_a_cote("Person", r["poignee"], attribute_list=[{"_class": "Attribute", "type": "treemich",
+                                                                 "value": "t-x"}])
+    atelier.fusionner("pd", r["poignee"])
+    attributs = {(a["type"], a["value"]) for a in mem.objets["Person"]["pd"]["attribute_list"]}
+    assert ("treemich", "t-x") in attributs and ("id fusionné", "pd") in attributs
+
+
+def test_053_pas_de_suggestion_si_le_frere_a_deja_ses_parents(atelier, mem):
+    atelier.lier("pc", "frere", cible="ph", famille="nouvelle")      # Hugo a sa mère Gaëlle
+    assert not [s for s in arbre(mem).suggestions() if s["enfant"] == "ph"]
+
+
+def test_053_familles_d_un_seul_parent_restent_a_part(atelier, mem):
+    r = atelier.creer({"prenoms": "Ugo", "nom": "FRÊNE"})
+    atelier.lier(r["poignee"], "parent", cible="pg", famille="nouvelle")
+    atelier.lier("pg", "enfant", nouvelle={"prenoms": "Ida", "nom": "FRÊNE"}, famille="nouvelle")
+    seules = [f for f in mem.objets["Family"].values() if f["mother_handle"] == "pg" and not f["father_handle"]]
+    d = atelier.creer({"prenoms": "Gaëlle", "nom": "frêne"})
+    atelier.fusionner("pg", d["poignee"])
+    assert len([f for f in mem.objets["Family"].values()
+                if f["mother_handle"] == "pg" and not f["father_handle"]]) == len(seules)
+
+
+def test_053_dates_et_demi_sur_soi_meme(atelier):
+    assert dates.afficher(dates.comprendre("entre mars 1920 et 1920")) == "entre mars 1920 et 1920"
+    with pytest.raises(dates.DateIncomprise):
+        dates.comprendre("000")
+    with pytest.raises(Refus):
+        atelier.demi("pc", "pd", "pc")
+
+
+def test_053_restauration_perime_le_journal(atelier, tmp_path):
+    g = atelier.creer({"prenoms": "Zoé"})
+    atelier.journal.perimer()
+    with pytest.raises(Refus, match="restauration"):
+        atelier.annuler(g["geste"])

@@ -18,7 +18,7 @@ from typing import Callable
 
 from ..bascule.gramps import ErreurGramps, ObjetChange, Perime
 from . import dates
-from .journal import ANNULE, FAIT, PARTIEL, Journal
+from .journal import ANNULE, FAIT, PARTIEL, PERIME, Journal
 from .modele import Arbre, sans_accents, texte_type
 
 FEMME, HOMME, INCONNU, AUTRE = 0, 1, 2, 3
@@ -118,7 +118,7 @@ class Execution:
         ancien = next((x.get("old") for x in transaction
                        if x.get("handle") == h and x.get("type") == "update"), None)
         if ancien is None or ancien.get("change") != lu.get("change"):
-            self.g.annuler(transaction, "Racines : écriture faite sur un objet changé entre-temps")
+            self.transactions += transaction            # 0.5.3 (Ultron) : suivie, donc défaite avec tout le geste
             raise Perime("L'objet a changé dans Gramps Web pendant l'écriture.")
         self.transactions += transaction
         return objet
@@ -167,6 +167,9 @@ class Atelier:
                 except ErreurGramps as exc:
                     self._defaire(ex, libelle, personne)
                     raise Refus(f"{exc} Rien n'a été gardé.") from exc
+                except Exception:                       # 0.5.3 (Ultron) : imprévu → ce qui est écrit est défait
+                    self._defaire(ex, libelle, personne)
+                    raise
                 ident = self.journal.ajouter(libelle, personne, ex.transactions) if ex.transactions else None
                 return {"geste": ident, "libelle": libelle, "poignee": montrer}
         raise AssertionError("inatteignable")
@@ -180,6 +183,9 @@ class Atelier:
                 raise Refus("Ce geste n'est pas au journal.")
             if geste["etat"] == ANNULE:
                 raise Refus("Ce geste est déjà annulé.")
+            if geste["etat"] == PERIME:
+                raise Refus("Ce geste date d'avant une restauration de l'arbre : il ne peut plus être annulé.")
+            self._cites_ailleurs(geste)
             try:
                 self.g.annuler(geste["transactions"], f"Racines : annuler « {geste['libelle']} »")
             except ObjetChange as exc:
@@ -190,6 +196,36 @@ class Atelier:
                 raise Refus(f"{exc} Rien n'a été changé.") from exc
             self.journal.marquer(ident, ANNULE)
             return {"geste": ident, "libelle": geste["libelle"], "poignee": geste["personne"] or None}
+
+    def _cites_ailleurs(self, geste: dict) -> None:
+        """0.5.3 (Ultron) : Gramps annule un ajout par une suppression brute, sans nettoyer ce qui y renvoie. Un objet
+        créé par ce geste (un lieu, une personne) et cité depuis par un objet que le geste n'a pas touché → refus."""
+        ajoutes = {t["handle"] for t in geste["transactions"] if t.get("type") == "add"}
+        touches = {t["handle"] for t in geste["transactions"]}
+        if not ajoutes:
+            return
+        a = Arbre.lire(self.g)
+        cites: dict[str, str] = {}
+        for h, p in a.personnes.items():
+            if h in touches:
+                continue
+            for r in (p.get("event_ref_list") or []):
+                cites.setdefault(r.get("ref"), a.nom(h))
+            for f in list(p.get("family_list") or []) + list(p.get("parent_family_list") or []):
+                cites.setdefault(f, a.nom(h))
+        for h, f in a.familles.items():
+            if h in touches:
+                continue
+            for x in a.parents_de_famille(f) + a.enfants_de_famille(f) + \
+                    [r.get("ref") for r in f.get("event_ref_list") or []]:
+                cites.setdefault(x, a.libelle_famille(f))
+        for h, e in a.evenements.items():
+            if h not in touches and e.get("place"):
+                cites.setdefault(e["place"], "un événement")
+        repris = sorted({cites[x] for x in ajoutes if x in cites})
+        if repris:
+            raise Refus("Impossible d'annuler « " + geste["libelle"] + " » : ce qu'il a créé sert depuis ailleurs ("
+                        + ", ".join(repris[:3]) + "). Annule d'abord les gestes plus récents.")
 
     # ================================================================ objets nouveaux
     @staticmethod
@@ -307,9 +343,7 @@ class Atelier:
 
     def _personne_du_geste(self, r: dict) -> None:
         """Le journal garde la poignée de la personne à rouvrir (création : connue après l'écriture)."""
-        import sqlite3
-        with sqlite3.connect(self.journal.chemin) as c:
-            c.execute("UPDATE gestes SET personne = ? WHERE id = ?", (r["poignee"] or "", r["geste"]))
+        self.journal.poser_personne(r["geste"], r["poignee"] or "")
 
     def modifier(self, h: str, d: dict) -> dict:
         def calcul(arbre: Arbre, ex: Execution) -> str:
@@ -608,6 +642,8 @@ class Atelier:
         def calcul(arbre: Arbre, ex: Execution) -> str:
             if h not in arbre.personnes or frere not in arbre.personnes or parent not in arbre.personnes:
                 raise Refus("Cette personne n'est plus dans l'arbre.")
+            if parent in (h, frere):
+                raise Refus("Une personne ne peut pas être son propre parent.")
             if not any(parent in arbre.parents_de_famille(g) for g in arbre.familles_de_parents(frere)):
                 raise Refus(f"{arbre.nom(parent)} n'est pas parent de {arbre.nom(frere)}.")
             fratries = [f for f in arbre.familles_de_parents(h)
@@ -673,6 +709,9 @@ class Atelier:
             ag, ar = arbre.attributs(garder), arbre.attributs(retirer)
             if ag.get("carnet") and ar.get("carnet") and ag["carnet"] != ar["carnet"]:
                 raise Refus("Fusion refusée : les deux fiches sont reliées à deux fiches carnet différentes.")
+            if arbre.proches(garder, retirer):              # 0.5.3 (Ultron) : jamais parent de soi-même
+                raise Refus("Fusion refusée : ces deux fiches sont parent et enfant, ou conjoints, l'une de l'autre. "
+                            "Ce sont deux personnes ; si c'est une erreur de lien, retire d'abord le lien.")
             visage = self._visage(ag, ar, immich)          # question AVANT toute écriture
             pr = arbre.personnes[retirer]
             touchees = list(pr.get("family_list") or []) + list(pr.get("parent_family_list") or [])
@@ -709,6 +748,8 @@ class Atelier:
                     nouveaux_attributs.append({"_class": "Attribute", "type": cle, "value": ar[cle]})
             if ar.get("treemich") and not ag.get("treemich"):
                 nouveaux_attributs.append({"_class": "Attribute", "type": "treemich", "value": ar["treemich"]})
+                # 0.5.3 (Ultron) : carnet connaissait la fiche gardée par sa poignée ; elle devient « treemich »
+                nouveaux_attributs.append({"_class": "Attribute", "type": ATTRIBUT_FUSION, "value": garder})
             else:
                 nouveaux_attributs.append({"_class": "Attribute", "type": ATTRIBUT_FUSION,
                                            "value": ar.get("treemich") or retirer})
@@ -759,14 +800,19 @@ class Atelier:
                 groupes.setdefault(frozenset(a.parents_de_famille(f)), [])
                 if f not in groupes[frozenset(a.parents_de_famille(f))]:
                     groupes[frozenset(a.parents_de_famille(f))].append(f)
-            double = next(((cle, fs) for cle, fs in groupes.items() if len(fs) > 1 and cle), None)
+            # 0.5.3 (Ultron) : seulement deux parents identiques ; les familles d'un seul parent restent « à part »
+            double = next(((cle, fs) for cle, fs in groupes.items() if len(fs) > 1 and len(cle) == 2), None)
             if not double:
                 return
             fa, fb = double[1][0], double[1][1]
             enfants = [e for e in a.enfants_de_famille(fb) if e not in a.enfants_de_famille(fa)]
-            types_a = {texte_type((a.evenements.get(r.get("ref")) or {}).get("type")) for r in fa.get("event_ref_list") or []}
-            deplaces = [r for r in fb.get("event_ref_list") or []
-                        if texte_type((a.evenements.get(r.get("ref")) or {}).get("type")) not in types_a]
+            # un événement de la seconde famille est supprimé seulement s'il double un événement de même type ET de même
+            # date dans la première ; sinon il est gardé (deux mariages aux dates différentes : les deux restent)
+            def signature(ref):
+                e = a.evenements.get(ref.get("ref")) or {}
+                return (texte_type(e.get("type")), dates.afficher(e.get("date")))
+            deja = {signature(r) for r in fa.get("event_ref_list") or []}
+            deplaces = [r for r in fb.get("event_ref_list") or [] if signature(r) not in deja]
             restants = [r.get("ref") for r in fb.get("event_ref_list") or [] if r not in deplaces]
             marie = "Married" in (texte_type(fa.get("type")), texte_type(fb.get("type")))
             ex.maj("families", fb["handle"], lambda o: o.update(

@@ -72,6 +72,8 @@ def _simple(t: str) -> tuple[int, int, int]:
             raise DateIncomprise(f"« {m[1]} » n'est pas un mois.")
         return 0, mo, int(m[2])
     if m := re.fullmatch(r"(\d{3,4})", t):
+        if not int(m[1]):
+            raise DateIncomprise("L'année 0 n'existe pas.")
         return 0, 0, int(m[1])
     raise DateIncomprise(f"Date incomprise : « {t} ».")
 
@@ -116,7 +118,10 @@ def comprendre(texte: str | None) -> dict | None:
     dateval: list = [j, mo, a, False]
     if fin:
         j2, mo2, a2 = _simple(fin)
-        if (a2, mo2, j2) < (a, mo, j):
+        # 0.5.3 (Ultron) : un mois ou un jour inconnu ne compte pas (« entre mars 1920 et 1920 » est permis)
+        debut_cmp = (a, mo if mo2 else 0, j if (j2 and mo2) else 0)
+        fin_cmp = (a2, mo2 if mo else 0, j2 if (j and mo) else 0)
+        if fin_cmp < debut_cmp:
             raise DateIncomprise("La fin vient avant le début.")
         dateval += [j2, mo2, a2, False]
     return {"_class": "Date", "calendar": 0, "modifier": modif, "quality": 0, "dateval": dateval,

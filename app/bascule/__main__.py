@@ -223,11 +223,24 @@ def sauvegardes(args) -> int:
             print("Rien n'a été fait.")
             return 1
         sauvegarde.vider(p, data)
+        _perimer_journal(data)
         print("Arbre de Gramps vidé. Suite : « python -m app.bascule restaurer ».")
         return 0
     c = sauvegarde.restaurer(p, chemin)
+    _perimer_journal(data)
     afficher_comparaison(c, f"Restauration de {chemin.name}")
     return 0 if c["equivalent"] else 1
+
+
+def _perimer_journal(data: Path) -> None:
+    """0.5.3 (Ultron) : après un vidage ou une restauration, les gestes d'avant ne s'annulent plus ; les suggestions
+    écartées restent (leurs clés sont des poignées, gardées par la sauvegarde)."""
+    chemin = data / "journal.sqlite"
+    if chemin.exists():
+        from ..arbre.journal import Journal
+        n = Journal(chemin).perimer()
+        if n:
+            print(f"Journal des gestes : {n} geste(s) d'avant marqué(s) « périmé » (plus d'Annuler).")
 
 
 if __name__ == "__main__":

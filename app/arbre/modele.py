@@ -210,6 +210,14 @@ class Arbre:
                            "prenoms": " ".join(mots[:-1]), "nom_famille": mots[-1]})
         return sorted(sortie, key=lambda x: sans_accents(x["nom"]))
 
+    def proches(self, a: str, b: str) -> bool:
+        """Parent et enfant, ou conjoints, l'une de l'autre (dans une même famille)."""
+        for f in self.familles.values():
+            parents, enfants = self.parents_de_famille(f), self.enfants_de_famille(f)
+            if (a in parents and b in enfants) or (b in parents and a in enfants) or (a in parents and b in parents):
+                return True
+        return False
+
     # ------------------------------------------------------------ doublons (0.5.0)
     def richesse(self, h: str) -> int:
         """Ce qu'une fiche sait : sert à proposer laquelle garder dans une fusion (la plus complète)."""
@@ -250,6 +258,8 @@ class Arbre:
                     paires[(a, b)] = "même visage Immich" if (a, b) not in paires else "même nom et même visage Immich"
         sortie = []
         for (a, b), pourquoi in sorted(paires.items()):
+            if self.proches(a, b):                  # 0.5.3 (Ultron) : un père et son fils de même nom
+                continue
             garder, retirer = (a, b) if self.richesse(a) >= self.richesse(b) else (b, a)
             sortie.append({"cle": f"doublon|{a}|{b}", "pourquoi": pourquoi, "garder": garder, "retirer": retirer,
                            "fiches": [self._carte(garder), self._carte(retirer)]})
@@ -301,6 +311,8 @@ class Arbre:
                         cle = f"{s}|{f0['handle']}|{g['handle']}"
                         if s == x or s in self.enfants_de_famille(g) or cle in vues:
                             continue
+                        if any(self.parents_de_famille(h) for h in self.familles_de_parents(s)):
+                            continue            # 0.5.3 (Ultron) : S a déjà ses parents (demi-frère : « Demi-frère par »)
                         vues.add(cle)
                         qui = " et ".join(self.nom(q) for q in parents)
                         sortie.append({"cle": cle, "enfant": s, "parent": parents[0],

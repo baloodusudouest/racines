@@ -106,8 +106,8 @@ async def garde(request: Request, appel):
         ETAT["total"] += 1
         ETAT["minutes"][datetime.now().strftime("%H:%M")] += 1
     reponse = await appel(request)
-    if chemin.startswith(("/api/", "/externe/")):
-        reponse.headers["Cache-Control"] = "no-store"
+    if chemin.startswith(("/api/", "/externe/")) and not chemin.startswith("/api/immich/vignette/"):
+        reponse.headers["Cache-Control"] = "no-store"         # 0.5.3 : la vignette Immich garde son cache privé
     return reponse
 
 

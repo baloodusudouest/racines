@@ -3,6 +3,12 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.5.3 : revue d'Ultron (fin de tranche 2)
+
+- `modele.proches`, `gestes._cites_ailleurs`, `Journal.perimer` (appelé par `vider` / `restaurer`), état PERIME.
+  carnet 3.19 signale deux contacts reliés à la même personne de l'arbre. Leçons : `socle/docs/lecons.md` § 30.
+  Jamais essayé sur la vraie installation.
+
 ## État (13/12/2026) — 0.5.2 : « Demi-frère par … »
 
 - `fiche.freres[].parents_possibles`, `gestes.demi`, route `/api/personnes/{h}/demi`, boutons dans `pages/Fiche.svelte`.

@@ -13,7 +13,7 @@ import threading
 from datetime import datetime
 from pathlib import Path
 
-FAIT, ANNULE, PARTIEL = "fait", "annulé", "partiel"
+FAIT, ANNULE, PARTIEL, PERIME = "fait", "annulé", "partiel", "périmé"
 
 
 class Journal:
@@ -74,3 +74,12 @@ class Journal:
     def ecartees(self) -> set[str]:
         with self._connexion() as c:
             return {r[0] for r in c.execute("SELECT cle FROM suggestions_ecartees")}
+
+    def poser_personne(self, ident: int, personne: str) -> None:
+        with self._verrou, self._connexion() as c:
+            c.execute("UPDATE gestes SET personne = ? WHERE id = ?", (personne, ident))
+
+    def perimer(self) -> int:
+        """0.5.3 (Ultron) : après une restauration de l'arbre, les gestes d'avant ne s'annulent plus."""
+        with self._verrou, self._connexion() as c:
+            return c.execute("UPDATE gestes SET etat = ? WHERE etat != ?", (PERIME, ANNULE)).rowcount

@@ -1,5 +1,21 @@
 # Journal des versions — Racines
 
+## 0.5.3 — 13/12/2026 — revue d'Ultron (fin de tranche 2)
+
+- Fusion refusée entre parent et enfant ou conjoints (un père et son fils de même nom ne sont plus proposés en doublon).
+- Une erreur imprévue pendant un geste défait ce qui est écrit ; une écriture faite sur un objet changé entre-temps est
+  suivie et défaite avec le geste.
+- Annuler refusé quand un objet créé par le geste (lieu, personne, famille) sert depuis ailleurs : Gramps annule un ajout
+  par une suppression brute, sans nettoyer ce qui y renvoie.
+- Fusion : la fiche gardée qui prend le « treemich » de l'autre garde aussi sa propre poignée en « id fusionné »
+  (carnet ne perd aucun lien) ; seules les familles aux deux mêmes parents sont réunies (les familles d'un seul parent
+  restent « à part ») ; deux mariages aux dates différentes sont gardés tous les deux.
+- Pas de suggestion « aussi l'enfant de… » pour quelqu'un qui a déjà ses parents.
+- « Demi-frère par » refuse la personne elle-même ; « entre mars 1920 et 1920 » compris ; année 0 refusée ; vignette
+  Immich gardée en cache ; après `vider` / `restaurer`, les gestes d'avant sont « périmés » (plus d'Annuler).
+- Écarté : comparer aussi les champs en plus de l'horodatage `change` (risque de refaire le faux 412 ; risque restant :
+  deux écritures dans la même seconde).
+
 ## 0.5.2 — 13/12/2026 — « Demi-frère par … »
 
 - Vu par Julien : un frère « sans parents écrits » qui a pourtant ses parents. La mention parlait du lien (fratrie
