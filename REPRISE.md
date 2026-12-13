@@ -3,6 +3,17 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.7.0 : tranche 4, la suite d'« À traiter »
+
+- `app/arbre/controles.py` (incohérences, visages et contacts hors de l'arbre, désaccords de dates), `app/carnet.py`
+  (client des routes `/racines/` de carnet 3.20, jeton dédié `RACINES_CARNET_JETON`), routes `/api/immich/ajouter`,
+  `/api/immich/relier`, `/api/carnet/ajouter`, `/api/carnet/relier`, `/api/carnet/trancher` (par clé), Annuler qui
+  retire la liaison carnet (`journal.suites`). Règles et verdicts d'Ultron : `docs/tranche-4.md`.
+- Variables nouvelles : `RACINES_CARNET_URL` (défaut `http://carnet:8096`), `RACINES_CARNET_JETON` (aussi dans carnet).
+- Jamais essayé sur la vraie installation : tout (iCloud, Immich, carnet réels).
+- Reste : tranche 5 (métier, notes, sources, Paperless, photos) ; ligne « Compléter » quand carnet a la date précise
+  et l'arbre l'année seule (Ultron 16) ; décès coché sans date dans carnet (Ultron 17).
+
 ## État (13/12/2026) — 0.6.1 : prénom et nom sur deux lignes dans les cases de l'arbre (`case()` rend `prenoms` et `nom_famille`).
 
 ## État (13/12/2026) — 0.6.0 : tranche 3, l'arbre 2D

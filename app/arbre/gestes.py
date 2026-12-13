@@ -268,6 +268,13 @@ class Atelier:
                     "primary_name": {"_class": "Name", "first_name": prenoms, "nick": (d.get("surnom") or "").strip(),
                                      "surname_list": [{"_class": "Surname", "surname": nom, "primary": True}]},
                     "attribute_list": [], "birth_ref_index": -1, "death_ref_index": -1}
+        # 0.7.0 : lien Immich posé dès la création (ajout depuis un visage Immich ou un contact de carnet)
+        immich = (d.get("immich") or "").strip()
+        if immich:
+            deja = [x for x in arbre.personnes if arbre.attributs(x).get("Immich") == immich]
+            if deja:
+                raise Refus(f"Ce visage Immich est déjà relié à {arbre.nom(deja[0])}.")
+            personne["attribute_list"].append({"_class": "Attribute", "type": "Immich", "value": immich})
         if dn or (naissance.get("lieu") or "").strip():
             ev = self._evenement(arbre, "Birth", dn, naissance.get("lieu", ""), objets)
             objets.append(ev)
@@ -633,6 +640,38 @@ class Atelier:
         autres = [arbre.nom(x) for x in arbre.parents_de_famille(g)]
         nom = arbre.nom(enfant) if enfant in arbre.personnes else "Une personne"
         return self.jouer(f"{nom} : aussi l'enfant de {' et '.join(autres) or 'un couple'}", enfant, calcul)
+
+    # ---------------------------------------------------------------- lien Immich posé sur une fiche (0.7.0)
+    def poser_immich(self, h: str, immich: str) -> dict:
+        def calcul(arbre: Arbre, ex: Execution) -> str:
+            if h not in arbre.personnes:
+                raise Refus("Cette personne n'est plus dans l'arbre.")
+            autres = [x for x in arbre.personnes if x != h and arbre.attributs(x).get("Immich") == immich]
+            if autres:
+                raise Refus(f"Ce visage Immich est déjà relié à {arbre.nom(autres[0])}.")
+            actuel = arbre.attributs(h).get("Immich")
+            if actuel == immich:
+                return h
+            if actuel and self._visage_existe(actuel):
+                raise Refus(f"{arbre.nom(h)} est déjà relié(e) à un autre visage Immich : s'il s'agit de la même "
+                            "personne, fusionne d'abord les deux personnes dans Immich.")
+
+            def poser(o: dict) -> None:
+                # l'ancien visage (disparu d'Immich, fusionné là-bas) est remplacé
+                o["attribute_list"] = [a for a in o.get("attribute_list") or [] if texte_type(a.get("type")) != "Immich"]
+                o["attribute_list"].append({"_class": "Attribute", "type": "Immich", "value": immich})
+            ex.maj("people", h, poser)
+            return h
+        return self.jouer(f"{self._nom(h)} : relié(e) à son visage Immich", h, calcul)
+
+    def _visage_existe(self, pid: str) -> bool:
+        """Le visage Immich existe-t-il encore ? Sans Immich lisible : on le croit (prudence)."""
+        if self.immich is None:
+            return True
+        try:
+            return bool(self.immich.personne(pid).get("existe", True))
+        except Exception:                                    # noqa: BLE001
+            return True
 
     # ---------------------------------------------------------------- demi-frère par un parent (0.5.2)
     def demi(self, h: str, frere: str, parent: str) -> dict:

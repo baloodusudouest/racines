@@ -27,6 +27,8 @@ class Journal:
                 annule_le TEXT NOT NULL DEFAULT '')""")
             # 0.3.2 : suggestions écartées par Julien (« Non ») : ne reviennent plus
             c.execute("CREATE TABLE IF NOT EXISTS suggestions_ecartees (cle TEXT PRIMARY KEY, quand TEXT NOT NULL)")
+            # 0.7.0 : ce qu'un geste a fait HORS de Gramps (liaison posée dans carnet), à défaire avec lui
+            c.execute("CREATE TABLE IF NOT EXISTS suites (geste INTEGER PRIMARY KEY, suite TEXT NOT NULL)")
 
     def _connexion(self) -> sqlite3.Connection:
         c = sqlite3.connect(self.chemin)
@@ -39,6 +41,15 @@ class Journal:
                             (datetime.now().astimezone().isoformat(timespec="seconds"), libelle, personne or "",
                              json.dumps(transactions), etat))
             return int(cur.lastrowid)
+
+    def poser_suite(self, ident: int, suite: dict) -> None:
+        with self._verrou, self._connexion() as c:
+            c.execute("INSERT OR REPLACE INTO suites (geste, suite) VALUES (?, ?)", (ident, json.dumps(suite)))
+
+    def suite(self, ident: int) -> dict:
+        with self._connexion() as c:
+            r = c.execute("SELECT suite FROM suites WHERE geste = ?", (ident,)).fetchone()
+        return json.loads(r["suite"]) if r else {}
 
     def lire(self, ident: int) -> dict | None:
         with self._connexion() as c:

@@ -54,6 +54,24 @@ class Immich:
             return None
         return r.content, (r.headers.get("content-type") or "image/jpeg").split(";")[0]
 
+    def personnes(self) -> list[dict]:
+        """0.7.0 : personnes NOMMÉES d'Immich (masquées comprises) : id, nom, date de naissance (AAAA-MM-JJ ou vide)."""
+        res, page = [], 1
+        while page < 200:
+            r = self._get("/people", page=page, size=500, withHidden="true")
+            if r.status_code >= 400:
+                raise ErreurImmich(f"Immich a répondu {r.status_code} à la liste des personnes.")
+            corps = r.json()
+            for p in corps.get("people", []):
+                nom = (p.get("name") or "").strip()
+                if nom:
+                    res.append({"id": p["id"], "nom": nom, "naissance": (p.get("birthDate") or "")[:10],
+                                "masque": bool(p.get("isHidden"))})
+            if not corps.get("hasNextPage"):
+                break
+            page += 1
+        return res
+
     def essai(self) -> str:
         r = self._get("/people", page=1, size=1)
         if r.status_code >= 400:

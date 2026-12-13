@@ -2,12 +2,15 @@
   // À traiter (0.4.0) : ce qui reste à régler dans l'arbre, relu en direct dans Gramps — une ligne disparaît dès
   // qu'elle est réglée. Noms à séparer (prénom et nom collés, venus de Treemich) et liens suggérés
   // (« … est-il aussi l'enfant de … ? »). Chaque geste s'annule depuis le bandeau ; « Laisser ainsi » / « Non »
-  // écartent la ligne pour de bon. La suite (doublons, dates, visages Immich, fiches carnet) viendra en tranche 4.
+  // écartent la ligne pour de bon. 0.5.0 : doublons. 0.7.0 (tranche 4) : incohérences, visages Immich et contacts carnet
+  // hors de l'arbre (ajouter puis relier sur place, ou relier à une fiche), dates différentes de carnet.
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import Attente from '$lib/components/Attente.svelte'
   import Tuile from '$lib/components/Tuile.svelte'
   import Vide from '$lib/components/Vide.svelte'
+  import AjoutLien from '$lib/components/AjoutLien.svelte'
+  import ChoisirPersonne from '$lib/components/ChoisirPersonne.svelte'
   import { dernier, montrer } from '$lib/gestes.svelte.js'
 
   let { ondeconnecte, lectureSeule = false } = $props()
@@ -67,6 +70,35 @@
     else { const v = { ...visages }; delete v[d.cle]; visages = v }
     return r
   })
+  // ---------------------------------------------------------------- 0.7.0 (tranche 4)
+  let cherche = $state('')          // clé de la ligne où l'on cherche une fiche à relier
+  let ajoutes = $state({})          // clé → { poignee, nom } : fiche créée, à relier sur place
+  let ajoutType = $state({})        // clé → type de lien en cours d'ajout
+  let montres = $state({ visages: 20, contacts: 20 })
+  const TYPES = [['parent', '+ parent'], ['enfant', '+ enfant'], ['conjoint', '+ conjoint'], ['frere', '+ frère ou sœur']]
+
+  async function ajouter(cle, appel) {
+    enCours = cle
+    message = ''
+    try {
+      const r = await appel()
+      montrer(r)
+      if (r.carnet) message = r.carnet
+      ajoutes = { ...ajoutes, [cle]: { poignee: r.poignee, nom: r.fiche?.nom || '' } }
+    } catch (err) {
+      message = err.message
+    } finally {
+      enCours = ''
+    }
+  }
+  const fini = async (cle) => { const a = { ...ajoutes }; delete a[cle]; ajoutes = a; await lire() }
+  const ajouterVisage = (v) => ajouter(v.cle, () => api.post('/api/immich/ajouter', { immich: v.immich, nom: v.nom, naissance: v.naissance }))
+  const ajouterContact = (c) => ajouter(c.cle, () => api.post('/api/carnet/ajouter', { uid: c.uid }))
+  const relierVisage = (v, p) => agir(v.cle, async () => { cherche = ''; return api.post('/api/immich/relier', { immich: v.immich, poignee: p.poignee }) })
+  const relierContact = (c, p) => agir(c.cle, async () => { cherche = ''; return api.post('/api/carnet/relier', { uid: c.uid, poignee: p.poignee }) })
+  const trancher = (d, garder) => agir(d.cle, () => api.post('/api/carnet/trancher', { cle: d.cle, garder }))
+  const CHAMPS = { naissance: 'Naissance', deces: 'Décès' }
+
   const relier = (s) => agir(s.cle, () => api.post('/api/suggestions/accepter', { enfant: s.enfant, depuis: s.depuis, vers: s.vers }))
 
   const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring'
@@ -82,9 +114,9 @@
 {:else if !donnees}
   <Attente forme="liste" nombre={5} libelle="Lecture de l'arbre…" />
 {:else if donnees.total === 0}
-  <Vide titre="Rien à traiter : l'arbre est propre." texte="Les désaccords de dates, visages Immich et fiches carnet viendront ici plus tard." ton="calme" />
+  <Vide titre="Rien à traiter : l'arbre est propre." ton="calme" />
 {:else}
-  <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3">
+  <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
     <!-- pas de lien « #noms » : le hachage sert à la navigation de l'appli -->
     <button class="block text-left" onclick={() => document.getElementById('noms')?.scrollIntoView({ behavior: 'smooth' })}>
       <Tuile etiquette="Noms à séparer" accent={donnees.noms.length > 0}><p class="chiffre text-4xl">{donnees.noms.length}</p></Tuile>
@@ -95,7 +127,16 @@
     <button class="block text-left" onclick={() => document.getElementById('doublons')?.scrollIntoView({ behavior: 'smooth' })}>
       <Tuile etiquette="Doublons probables"><p class="chiffre text-4xl">{donnees.doublons.length}</p></Tuile>
     </button>
+    {#each [['incoherences', 'Incohérences'], ['desaccords', 'Dates différentes de carnet'], ['visages', 'Visages hors de l\'arbre'], ['contacts', 'Contacts hors de l\'arbre']] as [id, nom]}
+      <button class="block text-left" onclick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })}>
+        <Tuile etiquette={nom}><p class="chiffre text-4xl">{donnees[id].length}</p></Tuile>
+      </button>
+    {/each}
   </div>
+  {#each Object.entries(donnees.erreurs || {}) as [quoi, texte]}
+    <p class="mb-3 rounded-xl border px-4 py-2 text-sm text-muted-foreground" role="status">
+      {quoi === 'carnet' ? 'Contacts et dates de carnet' : 'Visages Immich'} : {texte}</p>
+  {/each}
 
   {#if message}<p class="mb-4 rounded-xl border border-destructive/50 px-4 py-2 text-sm" role="alert">{message}</p>{/if}
 
@@ -207,4 +248,109 @@
       </ul>
     </section>
   {/if}
+  {#if donnees.incoherences.length}
+    <section id="incoherences" class="mb-6 flex min-w-0 flex-col gap-3" aria-labelledby="titre-incoherences">
+      <div>
+        <h2 id="titre-incoherences" class="text-lg font-semibold">Incohérences</h2>
+        <p class="text-sm text-muted-foreground">Dates qui ne vont pas ensemble. Corrige sur la fiche, ou « Normal ainsi » (la ligne revient si une date change).</p>
+      </div>
+      <ul class="flex flex-col gap-2">
+        {#each donnees.incoherences as x (x.cle)}
+          <li class="flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4">
+            <a href={'#/personne/' + x.poignee} class="break-words font-medium hover:underline">{x.nom}</a>
+            <p class="break-words text-sm">{x.texte}</p>
+            <div class="flex flex-wrap gap-2">
+              <Button variant="outline" class="h-10" href={'#/personne/' + x.poignee}>Voir la fiche</Button>
+              <Button variant="ghost" class="h-10" disabled={enCours === x.cle} onclick={() => ecarter(x.cle)}>Normal ainsi</Button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if donnees.desaccords.length}
+    <section id="desaccords" class="mb-6 flex min-w-0 flex-col gap-3" aria-labelledby="titre-desaccords">
+      <div>
+        <h2 id="titre-desaccords" class="text-lg font-semibold">Dates différentes de carnet</h2>
+        <p class="text-sm text-muted-foreground">Le contact de carnet (iCloud) et la fiche de l'arbre ne disent pas la même date. Celle que tu gardes est écrite de l'autre côté : dans l'arbre, Annuler la défait ; dans carnet (iCloud), non.</p>
+      </div>
+      <ul class="flex flex-col gap-2">
+        {#each donnees.desaccords as d (d.cle)}
+          <li class="flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4">
+            <a href={'#/personne/' + d.poignee} class="break-words font-medium hover:underline">{d.nom} · {CHAMPS[d.champ]}</a>
+            <p class="text-sm">carnet : <strong>{d.carnet}</strong> · arbre : <strong>{d.arbre}</strong></p>
+            <div class="flex flex-wrap gap-2">
+              <Button variant="outline" class="h-auto min-h-10 whitespace-normal" disabled={enCours === d.cle || lectureSeule} onclick={() => trancher(d, 'carnet')}>Garder carnet ({d.vers_arbre})</Button>
+              <Button variant="outline" class="h-auto min-h-10 whitespace-normal" disabled={enCours === d.cle || lectureSeule || !d.vers_carnet} onclick={() => trancher(d, 'arbre')}>Garder l'arbre{d.vers_carnet ? '' : ` (${d.pourquoi})`}</Button>
+              <Button variant="ghost" class="h-10" disabled={enCours === d.cle} onclick={() => ecarter(d.cle)}>Laisser</Button>
+            </div>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#each [['visages', 'Visages Immich hors de l\'arbre', 'Personnes nommées dans Immich qu\'aucune fiche ne relie.'], ['contacts', 'Contacts carnet hors de l\'arbre', 'Proches ou contacts reliés à Immich, sans lien vers une fiche. « Ajouter » crée la fiche et carnet y relie le contact.']] as [sorte, titre, aide]}
+    {#if donnees[sorte].length}
+      <section id={sorte} class="mb-6 flex min-w-0 flex-col gap-3" aria-labelledby={'titre-' + sorte}>
+        <div>
+          <h2 id={'titre-' + sorte} class="text-lg font-semibold">{titre}</h2>
+          <p class="text-sm text-muted-foreground">{aide}</p>
+        </div>
+        <ul class="flex flex-col gap-2">
+          {#each donnees[sorte].slice(0, montres[sorte]) as x (x.cle)}
+            <li class="flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4">
+              <div class="flex min-w-0 items-center gap-3">
+                {#if sorte === 'visages'}
+                  <img src={'/api/immich/vignette/' + x.immich} alt="" class="size-11 shrink-0 rounded-full bg-muted object-cover"
+                       onerror={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+                {/if}
+                <div class="min-w-0">
+                  <p class="break-words font-medium">{x.nom}</p>
+                  <p class="text-sm text-muted-foreground">
+                    {x.naissance || 'naissance inconnue'}{x.lien_perdu ? ' · son lien vers l\'arbre ne mène plus à une fiche' : ''}
+                  </p>
+                </div>
+              </div>
+              {#if ajoutes[x.cle]}
+                <div class="flex min-w-0 flex-col gap-2 rounded-lg bg-secondary/60 p-3" role="group" aria-label="Relier tout de suite">
+                  <p class="text-sm">Fiche créée. Relier {ajoutes[x.cle].nom} tout de suite :</p>
+                  <div class="flex flex-wrap gap-2">
+                    {#each TYPES as [type, libelle]}
+                      <Button variant="outline" class="h-10" onclick={() => (ajoutType = { ...ajoutType, [x.cle]: type })}>{libelle}</Button>
+                    {/each}
+                    <Button variant="ghost" class="h-10" href={'#/personne/' + ajoutes[x.cle].poignee}>Voir la fiche</Button>
+                    <Button variant="ghost" class="h-10" onclick={() => fini(x.cle)}>Terminé</Button>
+                  </div>
+                  {#if ajoutType[x.cle]}
+                    <AjoutLien poignee={ajoutes[x.cle].poignee} type={ajoutType[x.cle]} titre={TYPES.find((t) => t[0] === ajoutType[x.cle])[1]}
+                               onfait={(r) => { montrer(r); ajoutType = { ...ajoutType, [x.cle]: '' } }}
+                               onfermer={() => (ajoutType = { ...ajoutType, [x.cle]: '' })} />
+                  {/if}
+                </div>
+              {:else if cherche === x.cle}
+                <ChoisirPersonne onchoisir={(p) => (sorte === 'visages' ? relierVisage(x, p) : relierContact(x, p))} onfermer={() => (cherche = '')} />
+              {:else}
+                <div class="flex flex-wrap gap-2">
+                  {#if x.suggestion}
+                    <Button variant="outline" class="h-auto min-h-10 whitespace-normal" disabled={enCours === x.cle || lectureSeule}
+                            onclick={() => relierContact(x, x.suggestion)}>Relier à {x.suggestion.nom} (même visage)</Button>
+                  {:else}
+                    <Button variant="outline" class="h-10" disabled={enCours === x.cle || lectureSeule}
+                            onclick={() => (sorte === 'visages' ? ajouterVisage(x) : ajouterContact(x))}>Ajouter à l'arbre</Button>
+                  {/if}
+                  <Button variant="outline" class="h-10" disabled={enCours === x.cle || lectureSeule} onclick={() => (cherche = x.cle)}>Relier à une fiche…</Button>
+                  <Button variant="ghost" class="h-10" disabled={enCours === x.cle} onclick={() => ecarter(x.cle)}>Pas dans l'arbre</Button>
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if donnees[sorte].length > montres[sorte]}
+          <div><Button variant="ghost" class="h-10" onclick={() => (montres = { ...montres, [sorte]: montres[sorte] + 20 })}>Voir 20 de plus ({donnees[sorte].length - montres[sorte]} restants)</Button></div>
+        {/if}
+      </section>
+    {/if}
+  {/each}
 {/if}

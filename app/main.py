@@ -158,6 +158,19 @@ SERVICES.ajouter(
     reglage="RACINES_GRAMPS_URL, RACINES_GRAMPS_UTILISATEUR, RACINES_GRAMPS_PASSWORD",
     essai=lambda: _essai_bascule("gramps"),
 )
+def _essai_carnet():
+    return _carnet().essai()
+
+
+SERVICES.ajouter(
+    "carnet", "carnet", genre="maison", cible="carnet",
+    lit="Les contacts (nom, dates, lien vers l'arbre et Immich), pour « À traiter ».",
+    ecrit="La liaison d'un contact à une fiche de l'arbre ; une date tranchée (iCloud, par carnet).",
+    regle=lambda: bool(os.environ.get("RACINES_CARNET_JETON")), reglage="RACINES_CARNET_URL, RACINES_CARNET_JETON",
+    essai=_essai_carnet,
+)
+
+
 def _essai_immich():
     im = _immich_ou_rien()
     if im is None:
@@ -437,7 +450,164 @@ def a_traiter():
     noms = [x for x in arbre.noms_a_separer() if x["cle"] not in ecartees]
     liens = [s for s in arbre.suggestions() if s["cle"] not in ecartees]
     doublons = [d for d in arbre.doublons() if d["cle"] not in ecartees]       # 0.5.0
-    return {"noms": noms, "liens": liens, "doublons": doublons, "total": len(noms) + len(liens) + len(doublons)}
+    # 0.7.0 (tranche 4) : incohérences ; visages Immich et contacts carnet hors de l'arbre ; dates différentes
+    from .arbre import controles
+    incoherences = [x for x in controles.incoherences(arbre) if x["cle"] not in ecartees]
+    visages, contacts, desaccords, erreurs = [], [], [], {}
+    lus: list[dict] = []
+    try:
+        lus = _lu("carnet", lambda: _carnet().contacts())
+        contacts = [x for x in controles.contacts_hors_arbre(arbre, lus) if x["cle"] not in ecartees]
+        desaccords = [x for x in controles.desaccords(arbre, lus) if x["cle"] not in ecartees]
+    except Exception as exc:                     # noqa: BLE001 — carnet muet : la tuile le dit, rien d'autre ne casse
+        erreurs["carnet"] = str(exc) or exc.__class__.__name__
+    im = _immich_ou_rien()
+    if im is None:
+        erreurs["visages"] = "Immich n'est pas relié (RACINES_IMMICH_CLE)."
+    else:
+        try:
+            montres = {c["immich_id"] for c in contacts if c.get("immich_id")}     # un même humain une seule fois
+            visages = [x for x in controles.visages_hors_arbre(arbre, _lu("immich", im.personnes), montres)
+                       if x["cle"] not in ecartees]
+        except Exception as exc:                 # noqa: BLE001
+            erreurs["visages"] = str(exc) or exc.__class__.__name__
+    # le nombre (badge) ne compte que ce qui est à corriger dans l'arbre ; visages et contacts sont des pistes
+    total = len(noms) + len(liens) + len(doublons) + len(incoherences) + len(desaccords)
+    return {"noms": noms, "liens": liens, "doublons": doublons, "incoherences": incoherences, "visages": visages,
+            "contacts": contacts, "desaccords": desaccords, "erreurs": erreurs, "total": total}
+
+
+_LUS: dict[str, tuple[float, list]] = {}
+
+
+def _lu(quoi: str, lire, duree: float = 60.0) -> list:
+    """Listes d'Immich et de carnet gardées 60 s (Ultron 13) ; vidées après chaque écriture qui les change."""
+    import time
+    trouve = _LUS.get(quoi)
+    if trouve and time.monotonic() - trouve[0] < duree:
+        return trouve[1]
+    valeur = lire()
+    _LUS[quoi] = (time.monotonic(), valeur)
+    return valeur
+
+
+def _oublier_lus() -> None:
+    _LUS.clear()
+
+
+def _carnet():
+    fabrique = ETAT.get("fabrique_carnet")          # les tests y mettent un faux carnet
+    if fabrique:
+        return fabrique()
+    from .carnet import Carnet
+    return Carnet.depuis_env()
+
+
+@app.post("/api/immich/ajouter")
+def immich_ajouter(corps: dict = Body(...)):
+    """Visage Immich hors de l'arbre → nouvelle fiche (nom coupé comme à la bascule, naissance d'Immich)."""
+    exiger_ecriture("Gramps")
+    from .bascule.traduction import _couper
+    prenoms, nom = _couper(str(corps.get("nom", "")).strip())
+    naissance = str(corps.get("naissance", ""))
+    d = {"prenoms": prenoms, "nom": nom, "immich": str(corps.get("immich", "")),
+         "naissance": {"date": _jjmmaaaa(naissance), "lieu": ""}}
+    r = _atelier().creer(d)
+    _oublier_lus()
+    return _avec_fiche(r)
+
+
+def _jjmmaaaa(iso: str) -> str:
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if len(iso) == 10 and iso[4] == "-" else ""
+
+
+@app.post("/api/immich/relier")
+def immich_relier(corps: dict = Body(...)):
+    exiger_ecriture("Gramps")
+    r = _atelier().poser_immich(str(corps.get("poignee", "")), str(corps.get("immich", "")))
+    _oublier_lus()
+    return _avec_fiche(r)
+
+
+@app.post("/api/carnet/ajouter")
+def carnet_ajouter(corps: dict = Body(...)):
+    """Contact hors de l'arbre → nouvelle fiche, puis carnet relie le contact à cette fiche. Annuler défait les deux."""
+    exiger_ecriture("Gramps")
+    uid = str(corps.get("uid", ""))
+    _oublier_lus()
+    c = next((x for x in _carnet().contacts() if x["uid"] == uid), None)
+    if not c:
+        raise HTTPException(404, "Contact inconnu de carnet.")
+    d = {"prenoms": c.get("prenom", ""), "nom": c.get("nom_famille", ""), "immich": c.get("immich_id") or "",
+         "naissance": {"date": _jjmmaaaa(c.get("naissance") or ""), "lieu": ""},
+         "deces": {"date": _jjmmaaaa(c.get("deces") or ""), "lieu": "", "decede": bool(c.get("decede"))}}
+    arbre = _arbre()
+    if d["immich"] and any(arbre.attributs(x).get("Immich") == d["immich"] for x in arbre.personnes):
+        d["immich"] = ""                       # visage déjà relié ailleurs : la fiche est créée sans
+    r = _atelier().creer(d)
+    from .arbre import controles
+    ident = controles.id_carnet(_arbre(), r["poignee"])
+    try:
+        _carnet().lier(uid, ident)
+        _atelier().journal.poser_suite(r["geste"], {"carnet": {"uid": uid, "ident": ident}})
+        r["carnet"] = "Contact relié à la nouvelle fiche dans carnet."
+    except Exception as exc:                   # noqa: BLE001
+        # la ligne du contact revient dans « À traiter » avec « Relier à <cette fiche> » (même visage), sans doublon
+        r["carnet"] = f"Fiche créée, mais carnet n'a pas pu relier le contact : {exc}"
+    _oublier_lus()
+    return _avec_fiche(r)
+
+
+@app.post("/api/carnet/relier")
+def carnet_relier(corps: dict = Body(...)):
+    exiger_ecriture("carnet")
+    from .arbre import controles
+    h = str(corps.get("poignee", ""))
+    arbre = _arbre()
+    if h not in arbre.personnes:
+        raise HTTPException(404, "Cette personne n'est pas (ou plus) dans l'arbre.")
+    try:
+        _carnet().lier(str(corps.get("uid", "")), controles.id_carnet(arbre, h))
+    except Exception as exc:                   # noqa: BLE001
+        raise HTTPException(409, str(exc)) from exc
+    _oublier_lus()
+    return {"ok": True}
+
+
+@app.post("/api/carnet/trancher")
+def carnet_trancher(corps: dict = Body(...)):
+    """Date différente : « carnet » → écrite dans l'arbre (annulable) ; « arbre » → écrite dans carnet (iCloud).
+    La ligne est recalculée ici d'après sa clé (Ultron 18) : rien n'est écrit si elle a changé depuis l'affichage."""
+    garder = corps.get("garder")
+    if garder not in ("carnet", "arbre"):
+        raise HTTPException(400, "Garder « carnet » ou « arbre ».")
+    exiger_ecriture("Gramps" if garder == "carnet" else "carnet")
+    from .arbre import controles
+    _oublier_lus()
+    arbre = _arbre()
+    try:
+        lus = _carnet().contacts()
+    except Exception as exc:                   # noqa: BLE001
+        raise HTTPException(409, str(exc)) from exc
+    d = next((x for x in controles.desaccords(arbre, lus) if x["cle"] == corps.get("cle")), None)
+    if not d:
+        raise HTTPException(409, "Cette date a changé (dans l'arbre ou dans carnet) depuis l'affichage : rien n'a été "
+                                 "écrit. Relis « À traiter ».")
+    if garder == "carnet":
+        fiche = arbre.fiche_sans_suggestions(d["poignee"])
+        detail = fiche["naissance_detail" if d["champ"] == "naissance" else "deces_detail"]
+        valeur = {"date": d["vers_arbre"], "lieu": detail["lieu"]}
+        if d["champ"] == "deces":
+            valeur["decede"] = True
+        return _avec_fiche(_atelier().modifier(d["poignee"], {d["champ"]: valeur}))
+    if not d["vers_carnet"]:
+        raise HTTPException(409, f"L'arbre n'a rien d'écrivable dans carnet ({d['pourquoi']}).")
+    try:
+        r = _carnet().date(d["uid"], d["champ"], d["vers_carnet"], d["attendu"])
+    except Exception as exc:                   # noqa: BLE001
+        raise HTTPException(409, str(exc)) from exc
+    _oublier_lus()
+    return {"ok": True, "carnet": r}
 
 
 @app.post("/api/personnes/{h}/demi")
@@ -540,7 +710,17 @@ def journal_gestes():
 @app.post("/api/journal/{ident}/annuler")
 def annuler_geste(ident: int):
     exiger_ecriture("Gramps")
-    return _avec_fiche(_atelier().annuler(ident))
+    r = _atelier().annuler(ident)
+    # 0.7.0 : la liaison posée dans carnet par « Ajouter à l'arbre » est retirée avec la fiche (choix de Julien)
+    suite = _atelier().journal.suite(ident).get("carnet")
+    if suite:
+        try:
+            _carnet().retirer(suite["uid"], suite["ident"])
+            r["carnet"] = "Liaison du contact retirée dans carnet."
+        except Exception as exc:               # noqa: BLE001
+            r["carnet"] = f"Fiche retirée, mais carnet garde le lien vers elle : {exc}"
+        _oublier_lus()
+    return _avec_fiche(r)
 
 
 # ================================================================ réglages (0.6.0)

@@ -31,6 +31,8 @@ services:
       - RACINES_GRAMPS_LIEN=${GRAMPSWEB_BASE_URL:-}        # 0.3.0 : bouton « Ouvrir dans Gramps » (vide = caché)
       - RACINES_IMMICH_URL=http://immich_server:2283        # 0.5.1 : Immich vu depuis le conteneur
       - RACINES_IMMICH_CLE=${RACINES_IMMICH_CLE:-}         # 0.5.1 : clé d'API Immich dédiée, person.read seulement
+      - RACINES_CARNET_URL=${RACINES_CARNET_URL:-http://carnet:8096}   # 0.7.0 : carnet 3.20 (À traiter)
+      - RACINES_CARNET_JETON=${RACINES_CARNET_JETON:-}     # 0.7.0 : jeton dédié, le même dans carnet ; vide : carnet non lu
     volumes:
       - ${RACINES_DATA_DIR}:/data             # état de l'appli : sessions, reglages.json, bascule/ (instantanés bruts)
 

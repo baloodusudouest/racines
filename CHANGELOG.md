@@ -1,5 +1,26 @@
 # Journal des versions — Racines
 
+## 0.7.0 — 13/12/2026 — tranche 4 : la suite d'« À traiter »
+
+- **Incohérences** de dates : décès avant la naissance, date dans le futur, enfant né avant son parent, parent de moins
+  de 14 ans à la naissance (choix de Julien), naissance après le décès de la mère (ou plus d'un an après celui du père).
+  Seuls les liens de naissance sont contrôlés (pas l'adoption ni les beaux-parents) ; une date à qualificatif,
+  estimée, calculée ou d'un autre calendrier n'est jamais comparée. Pas de contrôle d'âge maximal (choix de Julien).
+  « Voir la fiche » ou « Normal ainsi ».
+- **Dates différentes de carnet** (naissance, décès) : « Garder carnet » (écrit dans l'arbre, annulable),
+  « Garder l'arbre » (écrit dans iCloud par carnet, pas annulable ; grisé si la date de l'arbre est incomplète ou si
+  iCloud perdrait l'année : 1900, 1604 et avant), « Laisser ». La ligne est recalculée par le serveur au clic, et carnet
+  refuse si sa date a changé depuis l'affichage. Comparaison sur la précision commune.
+- **Visages Immich hors de l'arbre** (masqués d'Immich exclus) et **contacts carnet hors de l'arbre** (proches ou
+  reliés à Immich) : « Ajouter à l'arbre » puis relier tout de suite (+ parent, + enfant, + conjoint, + frère ou sœur),
+  « Relier à une fiche… » (recherche), « Pas dans l'arbre ». Un même humain n'est montré qu'une fois. Un contact ajouté
+  est relié à sa nouvelle fiche dans carnet ; **Annuler** retire aussi cette liaison. Si carnet n'a pas pu relier, la
+  ligne propose « Relier à <la fiche créée> » au lieu d'un nouvel ajout.
+- Relier un visage à une fiche dont l'ancien visage a disparu d'Immich le remplace.
+- Le nombre d'« À traiter » ne compte pas visages et contacts (ce sont des pistes). Listes d'Immich et de carnet
+  gardées 60 s. Connexion : tuile **carnet** (jeton dédié `RACINES_CARNET_JETON`, le même dans carnet 3.20).
+- Il faut **carnet 3.20.0**.
+
 ## 0.6.1 — 13/12/2026 — prénom et nom sur deux lignes dans l'arbre
 
 - Demande de Julien : les noms longs débordaient des cases. Prénom sur une ligne, nom (en gras) sur la suivante,
