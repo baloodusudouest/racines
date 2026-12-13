@@ -221,7 +221,7 @@ def test_040_a_traiter(navigateur, adresse, taille):
     from app import main
     memoire = main._atelier().g.client._transport.handler       # le faux Gramps de l'écran
     if not any(not (p.get("primary_name") or {}).get("surname_list") for p in memoire.objets["Person"].values()):
-        memoire.modifier_a_cote("Person", "pd", primary_name={"_class": "Name", "first_name": "Denis Paulin Orme",
+        memoire.modifier_a_cote("Person", "pd", primary_name={"_class": "Name", "first_name": "Denis Gaspard Orme",
                                                                "nick": "", "surname_list": []})
     page, erreurs = ouvrir(navigateur, adresse, taille, "a-traiter")
     page.get_by_role("region", name="Noms à séparer").wait_for()
