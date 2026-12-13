@@ -48,6 +48,10 @@ class Carnet:
     def contacts(self) -> list[dict]:
         return self._appel("GET", "/racines/contacts").get("contacts") or []
 
+    def groupes(self) -> list[dict]:
+        """0.8.0 (carnet 3.21) : [{nom, nombre}] des groupes iCloud."""
+        return self._appel("GET", "/racines/groupes").get("groupes") or []
+
     def lier(self, uid: str, ident: str) -> None:
         self._appel("POST", "/racines/liaison", json={"uid": uid, "treemich": ident})
 

@@ -42,6 +42,9 @@ journal = logging.getLogger("racines")
 REGLAGES_DEFAUTS = {
     "message_accueil": "",       # texte affiché en tête de l'écran Bascule
     "personne_depart": "",       # 0.6.0 : poignée Gramps de la personne au centre de l'arbre à l'ouverture
+    # 0.8.0 : groupes de carnet montrés dans « Contacts carnet hors de l'arbre » (choix de Julien : aucun au départ,
+    # « Sans groupe » coché ; un groupe coché suffit ; les proches toujours)
+    "groupes_carnet": ["(sans groupe)"],
 }
 # Anciennes variables de la stack, lues UNE fois (premier démarrage) pour reprendre la valeur, puis plus jamais.
 REGLAGES_VARIABLES = {"message_accueil": "RACINES_MESSAGE_ACCUEIL"}
@@ -188,6 +191,28 @@ SERVICES.ajouter(
 )
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier (la garde ne voit pas ces deux routes).
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
+# 0.8.0 (contrat 4) : nombres « À traiter » lus par l'Anneau ; le MÊME calcul que l'écran (_calcul_a_traiter)
+TUILES_A_TRAITER = (("noms", "Noms à séparer"), ("liens", "Liens suggérés"), ("doublons", "Doublons probables"),
+                    ("incoherences", "Incohérences"), ("desaccords", "Dates différentes de carnet"),
+                    ("visages", "Visages hors de l'arbre"), ("contacts", "Contacts hors de l'arbre"))
+
+
+def _tuiles_a_traiter() -> list[dict]:
+    r = _calcul_a_traiter()
+    return [{"id": i, "nom": n, "nombre": len(r[i])} for i, n in TUILES_A_TRAITER]
+
+
+A_TRAITER = maison.monter_a_traiter(app, _tuiles_a_traiter,
+                                    lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
+
+
+@app.middleware("http")
+async def _oublier_a_traiter(request: Request, appel):
+    """0.8.0 : après tout geste qui écrit (POST, PUT, DELETE réussi sous /api/), l'Anneau relit l'« À traiter »."""
+    reponse = await appel(request)
+    if request.method in ("POST", "PUT", "DELETE") and request.url.path.startswith("/api/") and reponse.status_code < 400:
+        A_TRAITER.oublier()
+    return reponse
 
 
 @app.exception_handler(LectureSeule)
@@ -445,6 +470,10 @@ def ecarter_suggestion(corps: dict = Body(...)):
 def a_traiter():
     """0.4.0 : ce qui reste à régler dans l'arbre, relu en direct (une ligne disparaît dès qu'elle est réglée).
     Écarter (« Non », « Laisser ainsi ») passe par /api/suggestions/ecarter, avec la clé de la ligne."""
+    return _calcul_a_traiter()
+
+
+def _calcul_a_traiter() -> dict:
     arbre = _arbre()
     ecartees = _atelier().journal.ecartees()
     noms = [x for x in arbre.noms_a_separer() if x["cle"] not in ecartees]
@@ -455,9 +484,12 @@ def a_traiter():
     incoherences = [x for x in controles.incoherences(arbre) if x["cle"] not in ecartees]
     visages, contacts, desaccords, erreurs = [], [], [], {}
     lus: list[dict] = []
+    caches: set[str] = set()
     try:
         lus = _lu("carnet", lambda: _carnet().contacts())
-        contacts = [x for x in controles.contacts_hors_arbre(arbre, lus) if x["cle"] not in ecartees]
+        groupes = set(ETAT["reglages"].tout().get("groupes_carnet") or [])     # 0.8.0
+        contacts = [x for x in controles.contacts_hors_arbre(arbre, lus, groupes) if x["cle"] not in ecartees]
+        caches = controles.visages_caches(lus, groupes)
         desaccords = [x for x in controles.desaccords(arbre, lus) if x["cle"] not in ecartees]
     except Exception as exc:                     # noqa: BLE001 — carnet muet : la tuile le dit, rien d'autre ne casse
         erreurs["carnet"] = str(exc) or exc.__class__.__name__
@@ -466,7 +498,8 @@ def a_traiter():
         erreurs["visages"] = "Immich n'est pas relié (RACINES_IMMICH_CLE)."
     else:
         try:
-            montres = {c["immich_id"] for c in contacts if c.get("immich_id")}     # un même humain une seule fois
+            # un même humain une seule fois ; 0.8.0 : le visage d'un contact d'un groupe non coché est caché aussi
+            montres = {c["immich_id"] for c in contacts if c.get("immich_id")} | caches
             visages = [x for x in controles.visages_hors_arbre(arbre, _lu("immich", im.personnes), montres)
                        if x["cle"] not in ecartees]
         except Exception as exc:                 # noqa: BLE001
@@ -527,6 +560,19 @@ def immich_relier(corps: dict = Body(...)):
     r = _atelier().poser_immich(str(corps.get("poignee", "")), str(corps.get("immich", "")))
     _oublier_lus()
     return _avec_fiche(r)
+
+
+@app.get("/api/carnet/groupes")
+def carnet_groupes():
+    """0.8.0 : les groupes de carnet (nom, nombre de personnes), plus « Sans groupe », et ceux qui sont cochés."""
+    try:
+        lus = _carnet().groupes()
+        sans = sum(1 for c in _lu("carnet", lambda: _carnet().contacts()) if not c.get("groupes"))
+    except Exception as exc:                   # noqa: BLE001
+        raise HTTPException(409, str(exc) or exc.__class__.__name__) from exc
+    return {"groupes": [{"nom": "(sans groupe)", "libelle": "Sans groupe", "nombre": sans}]
+            + [{"nom": g["nom"], "libelle": g["nom"], "nombre": g.get("nombre", 0)} for g in lus],
+            "coches": ETAT["reglages"].tout().get("groupes_carnet") or []}
 
 
 @app.post("/api/carnet/ajouter")

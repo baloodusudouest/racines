@@ -1,5 +1,17 @@
 # Journal des versions — Racines
 
+## 0.8.0 — 13/12/2026 — groupes de carnet ; « À traiter » lu par l'Anneau (contrat 4)
+
+- **Groupes de carnet** (demande de Julien) : Réglages › « Groupes de carnet dans « À traiter » » : les contacts hors de
+  l'arbre ne sont proposés que s'ils sont dans un groupe coché (un seul suffit) ; « Sans groupe » coché au départ,
+  aucun autre ; les proches toujours ; le visage Immich d'un contact caché est caché aussi. Un contact caché se crée
+  toujours à la main dans Personnes. Groupes lus chez carnet 3.21 (`GET /racines/groupes`, champ `groupes`) ; avec un
+  carnet plus ancien, tout contact compte « sans groupe ».
+- **Contrat 4** (socle 0.14.0, maison.py 0.12.0) : `GET /api/maison/a-traiter` (session ou `ANNEAU_CLE`) rend les sept
+  tuiles de l'écran (noms, liens, doublons, incoherences, desaccords, visages, contacts), le même calcul ; relu après
+  chaque geste réussi. L'Anneau ouvre `#/a-traiter?tuile=<id>` : l'écran défile jusqu'à la tuile
+  (`AllerALaTuile.svelte`) ; le routeur ignore ce qui suit « ? ».
+
 ## 0.7.0 — 13/12/2026 — tranche 4 : la suite d'« À traiter »
 
 - **Incohérences** de dates : décès avant la naissance, date dans le futur, enfant né avant son parent, parent de moins

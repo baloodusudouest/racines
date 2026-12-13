@@ -3,6 +3,8 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (13/12/2026) — 0.8.0 : groupes de carnet (réglage `groupes_carnet`, `controles.groupe_montre`, `visages_caches`, `GET /api/carnet/groupes`, carnet 3.21 nécessaire pour les groupes) ; contrat 4 (`TUILES_A_TRAITER`, `_calcul_a_traiter`, `A_TRAITER`, middleware `_oublier_a_traiter`). Jamais essayé sur la vraie installation.
+
 ## État (13/12/2026) — 0.7.0 : tranche 4, la suite d'« À traiter »
 
 - `app/arbre/controles.py` (incohérences, visages et contacts hors de l'arbre, désaccords de dates), `app/carnet.py`

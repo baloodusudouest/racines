@@ -14,7 +14,8 @@
   let { session, deconnecter } = $props()
 
   // Nom affiché de chaque réglage (une appli remplace cette table par la sienne)
-  const NOMS = { message_accueil: "Message d'accueil" }
+  const NOMS = { message_accueil: "Message d'accueil", personne_depart: "Personne au centre de l'arbre",
+                 groupes_carnet: 'Groupes de carnet dans « À traiter »' }
   const nom = (cle) => NOMS[cle] ?? cle
 
   // ------------------------------------------------------------ réglages
@@ -23,6 +24,17 @@
   let messageReglages = $state('')
   let enregistrement = $state(false)
   const modifie = $derived(reglages && JSON.stringify(brouillon) !== JSON.stringify(reglages))
+
+  // 0.8.0 : groupes de carnet montrés dans « Contacts carnet hors de l'arbre »
+  let groupes = $state(null)
+  let messageGroupes = $state('')
+  async function lireGroupes() {
+    try { groupes = (await api.get('/api/carnet/groupes')).groupes } catch (err) { messageGroupes = err.message }
+  }
+  function basculer(nomGroupe, coche) {
+    const avant = brouillon.groupes_carnet || []
+    brouillon.groupes_carnet = coche ? [...avant.filter((g) => g !== nomGroupe), nomGroupe] : avant.filter((g) => g !== nomGroupe)
+  }
 
   async function lireReglages() {
     try {
@@ -141,6 +153,7 @@
   onMount(() => {
     lireJournal()
     lireReglages()
+    lireGroupes()
     lireDates()
     lireDonnees()
   })
@@ -199,6 +212,24 @@
             class="h-10 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring"
           />
         </label>
+        <fieldset class="flex min-w-0 flex-col gap-2 text-sm">
+          <legend class="mb-1">{nom('groupes_carnet')}</legend>
+          <p class="text-muted-foreground">Les contacts de carnet hors de l'arbre ne sont proposés que s'ils sont dans un groupe coché (un seul suffit). Les proches le sont toujours. Un contact caché peut toujours être créé à la main dans Personnes.</p>
+          {#if groupes}
+            <div class="grid grid-cols-1 gap-1 sm:grid-cols-2">
+              {#each groupes as g (g.nom)}
+                <label class="flex min-h-11 min-w-0 items-center gap-3 rounded-lg px-2 hover:bg-secondary/60">
+                  <input type="checkbox" class="size-5 shrink-0 accent-[var(--app)]" checked={(brouillon.groupes_carnet || []).includes(g.nom)}
+                         onchange={(e) => basculer(g.nom, e.currentTarget.checked)} />
+                  <span class="min-w-0 flex-1 break-words">{g.libelle}</span>
+                  <span class="shrink-0 text-muted-foreground tabular-nums">{g.nombre}</span>
+                </label>
+              {/each}
+            </div>
+          {:else}
+            <p class="text-muted-foreground" role="status">{messageGroupes ? 'Groupes illisibles : ' + messageGroupes : 'Lecture des groupes de carnet…'}</p>
+          {/if}
+        </fieldset>
         <div class="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={!modifie || enregistrement}>{enregistrement ? 'Enregistrement…' : 'Enregistrer'}</Button>
           {#if messageReglages}<p class="text-sm" role="status">{messageReglages}</p>{/if}

@@ -40,15 +40,18 @@
   // L'onglet allumé : la fiche d'une personne est sous « Personnes »
   const onglet = $derived(page === 'fiche' ? 'personnes' : page)
 
+  // 0.8.0 (contrat 4) : ce qui suit « ? » (« #/a-traiter?tuile=doublons », venu de l'Anneau) n'est pas la page
+  function route() { return location.hash.replace('#/', '').split('?')[0] }
+
   function lirePage() {
-    const p = location.hash.replace('#/', '')
+    const p = route()
     if (p.startsWith('personne/')) return 'fiche'
     if (p.startsWith('arbre/')) return 'arbre'
     return onglets.some((o) => o.page === p) ? p : 'arbre'
   }
 
   function lireFiche() {
-    const p = location.hash.replace('#/', '')
+    const p = route()
     if (p.startsWith('personne/')) return decodeURIComponent(p.slice('personne/'.length))
     if (p.startsWith('arbre/')) return decodeURIComponent(p.slice('arbre/'.length))
     return ''

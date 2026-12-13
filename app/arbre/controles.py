@@ -134,14 +134,34 @@ def visages_hors_arbre(arbre: Arbre, personnes_immich: list[dict], deja_montres:
                   key=lambda x: sans_accents(x["nom"]))
 
 
-def contacts_hors_arbre(arbre: Arbre, contacts: list[dict]) -> list[dict]:
-    """Contacts de personnes, proches ou reliés à Immich, sans lien vers une fiche existante de l'arbre."""
+SANS_GROUPE = "(sans groupe)"
+
+
+def groupe_montre(c: dict, groupes: set[str] | None) -> bool:
+    """0.8.0 (choix de Julien) : un contact est montré s'il est proche, si un de ses groupes est coché (un seul
+    suffit), ou s'il n'a aucun groupe et que « Sans groupe » est coché. groupes None : pas de filtre."""
+    if groupes is None or c.get("proche"):
+        return True
+    siens = c.get("groupes") or []
+    return any(g in groupes for g in siens) if siens else SANS_GROUPE in groupes
+
+
+def visages_caches(contacts: list[dict], groupes: set[str] | None) -> set[str]:
+    """Visages Immich des contacts cachés par les groupes : cachés aussi de « Visages hors de l'arbre »."""
+    return {c["immich_id"] for c in contacts if c.get("immich_id") and not groupe_montre(c, groupes)}
+
+
+def contacts_hors_arbre(arbre: Arbre, contacts: list[dict], groupes: set[str] | None = None) -> list[dict]:
+    """Contacts de personnes, proches ou reliés à Immich, sans lien vers une fiche existante de l'arbre (0.8.0 : et
+    d'un groupe montré)."""
     index = index_carnet(arbre)
     res = []
     for c in contacts:
         if c.get("treemich") and c["treemich"] in index:
             continue
         if not (c.get("proche") or c.get("immich_id")):
+            continue
+        if not groupe_montre(c, groupes):
             continue
         # une fiche porte déjà le visage Immich de ce contact (ajout dont la liaison carnet a échoué, Ultron 6) :
         # proposer de relier à elle plutôt que d'ajouter un doublon

@@ -11,6 +11,7 @@
   import Vide from '$lib/components/Vide.svelte'
   import AjoutLien from '$lib/components/AjoutLien.svelte'
   import ChoisirPersonne from '$lib/components/ChoisirPersonne.svelte'
+  import AllerALaTuile from '$lib/services/AllerALaTuile.svelte'   // 0.8.0 (contrat 4) : « ?tuile=<id> »
   import { dernier, montrer } from '$lib/gestes.svelte.js'
 
   let { ondeconnecte, lectureSeule = false } = $props()
@@ -103,6 +104,8 @@
 
   const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring'
 </script>
+
+<AllerALaTuile pret={donnees !== null} />
 
 <header class="mb-5">
   <p class="etiquette">Racines</p>

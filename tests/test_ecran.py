@@ -312,3 +312,23 @@ def test_060_appui_long_puis_toucher_relie(navigateur, adresse):
     assert "Tom ESSAI" in noms(main._arbre().fiche("pc")["parents"])
     assert erreurs == []
     page.close()
+
+
+def test_080_ouvert_sur_une_tuile(navigateur, adresse):
+    """0.8.0 (contrat 4) : l'Anneau ouvre « #/a-traiter?tuile=doublons » : l'écran À traiter, sur la tuile."""
+    from app import main
+    main._atelier().creer({"prenoms": "Olga", "nom": "cyprès"})
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "a-traiter?tuile=doublons")
+    page.get_by_role("region", name="Doublons probables").wait_for()
+    page.locator("#doublons.tuile-visee").wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+def test_081_groupes_de_carnet_dans_reglages(navigateur, adresse):
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "reglages", tolere=("409",))
+    page.get_by_text("Groupes de carnet dans « À traiter »").wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()

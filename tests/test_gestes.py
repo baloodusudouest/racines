@@ -344,6 +344,7 @@ def api(mem, tmp_path):
     from app import main
     from app.config import Config
     main.ETAT.clear()
+    main._oublier_lus()                  # 0.8.0 : listes de carnet et d'Immich gardées 60 s : pas d'un test à l'autre
     main.ETAT["cfg"] = Config(password="mot-de-passe-de-test", data=tmp_path, static=tmp_path,
                               attente_connexion=False)
     main.ETAT["fabrique_gramps"] = lambda: client(mem)
