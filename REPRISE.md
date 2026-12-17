@@ -3,6 +3,15 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (18/12/2026) — 0.9.0 : la fiche en brouillon, enregistrée d'un coup
+
+- « Modifier la fiche » : identité, mariages, ajouts (nouvelles personnes ou personnes de l'arbre, avec « Avec qui ? »),
+  retraits ; « Enregistrer » = un seul geste (`Atelier.enregistrer_fiche`, `POST /api/personnes/{h}/fiche`), un seul
+  Annuler. Règles, choix de Julien et verdicts d'Ultron : `docs/fiche-en-brouillon.md`. Écran : `pages/Fiche.svelte`,
+  `components/LigneAjout.svelte`, garde de sortie `lib/brouillon.svelte.js` (App.svelte, `naviguer`).
+- Jamais essayé sur la vraie installation : tout (lot dans le vrai Gramps Web, Annuler du lot, « Abandonner ? » sur
+  iPhone).
+
 ## État (13/12/2026) — 0.8.1 : champ d'échange avec carnet `arbre` (avant `treemich`) dans `app/carnet.py` (lier, retirer) et `app/arbre/controles.py` (contacts hors de l'arbre, désaccords). À déployer avec carnet 3.23.0. Jamais essayé sur la vraie installation.
 
 ## État (13/12/2026) — 0.8.0 : groupes de carnet (réglage `groupes_carnet`, `controles.groupe_montre`, `visages_caches`, `GET /api/carnet/groupes`, carnet 3.21 nécessaire pour les groupes) ; contrat 4 (`TUILES_A_TRAITER`, `_calcul_a_traiter`, `A_TRAITER`, middleware `_oublier_a_traiter`). Jamais essayé sur la vraie installation.

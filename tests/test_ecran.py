@@ -171,29 +171,91 @@ def test_fiche_liens_ajout_et_suppression(navigateur, adresse, taille):
     page, erreurs = ouvrir(navigateur, adresse, taille, "personne/pa")
     page.get_by_role("heading", name="Armand ORME").wait_for()
     page.get_by_role("link", name="Camille ORME").first.wait_for()
+    page.get_by_role("button", name="Supprimer…").click()
+    page.get_by_text("Pour confirmer, tape « Armand ORME »").wait_for()
+    page.get_by_role("button", name="Garder").click()
+    page.get_by_role("button", name="Modifier la fiche").click()
     page.get_by_role("button", name="Mariage").click()
     page.get_by_label("Lieu du mariage").wait_for()
     page.get_by_role("button", name="enfant", exact=True).click()
-    page.get_by_role("heading", name="Ajouter un enfant").wait_for()
-    page.get_by_role("tab", name="Nouvelle personne").click()
-    page.get_by_role("button", name="Supprimer…").click()
-    page.get_by_text("Pour confirmer, tape « Armand ORME »").wait_for()
+    page.get_by_role("group", name="Nouvel enfant").wait_for()
     sans_debordement(page)
     assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_090_brouillon_enregistre_d_un_coup_puis_annule(navigateur, adresse, taille):
+    """0.9.0 : conjoint + enfant (avec le conjoint du brouillon) + parent, écrits d'un coup ; un seul Annuler."""
+    from app import main
+    page, erreurs = ouvrir(navigateur, adresse, taille, "personne/po")
+    page.get_by_role("heading", name="Olga CYPRÈS").wait_for()
+    page.get_by_role("button", name="Modifier la fiche").click()
+    page.get_by_role("button", name="conjoint", exact=True).click()
+    conjoint = page.get_by_role("group", name="Nouveau conjoint")
+    conjoint.get_by_label("Prénoms", exact=True).fill("Basile")
+    conjoint.get_by_label("Nom", exact=True).fill("IF")
+    page.get_by_role("button", name="enfant", exact=True).click()
+    enfant = page.get_by_role("group", name="Nouvel enfant")
+    assert enfant.get_by_label("Nom", exact=True).input_value() == "CYPRÈS"          # nom de la fiche pré-rempli
+    enfant.get_by_label("Prénoms", exact=True).fill("Jade")
+    enfant.get_by_label("Nom", exact=True).fill("IF")
+    enfant.get_by_label("Naissance").fill("2001")
+    enfant.get_by_text("Compris : 2001").wait_for()
+    assert "avec Basile IF" in enfant.get_by_label("Avec qui ?").evaluate("e => e.selectedOptions[0].text")
+    page.get_by_role("button", name="parent", exact=True).click()
+    page.get_by_role("group", name="Nouveau parent").get_by_label("Prénoms", exact=True).fill("René")
+    page.get_by_text("3 changements").wait_for()
+    sans_debordement(page)
+    avant = len(main._atelier().journal.liste())
+    page.get_by_role("region", name="Enregistrer la fiche").get_by_role("button", name="Enregistrer").click()
+    page.get_by_text("Jade IF", exact=True).wait_for()
+    page.get_by_text("Basile IF", exact=True).wait_for()
+    page.get_by_text("René", exact=True).wait_for()
+    assert len(main._atelier().journal.liste()) == avant + 1
+    page.get_by_role("status").get_by_role("button", name="Annuler").click()
+    page.get_by_text("Annulé : Fiche de Olga CYPRÈS").wait_for()
+    page.get_by_text("Jade IF", exact=True).wait_for(state="detached")
+    assert erreurs == []
+    page.close()
+
+
+def test_090_refus_garde_le_brouillon_et_quitter_demande(navigateur, adresse):
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "personne/po")
+    page.get_by_role("heading", name="Olga CYPRÈS").wait_for()
+    page.get_by_role("button", name="Modifier la fiche").click()
+    page.get_by_role("button", name="frère ou sœur").click()
+    ligne = page.get_by_role("group", name="Nouveau frère ou nouvelle sœur")
+    ligne.get_by_label("Prénoms", exact=True).fill("Paul")
+    ligne.get_by_label("Naissance").fill("printemps 1970")
+    page.get_by_role("region", name="Enregistrer la fiche").get_by_role("button", name="Enregistrer").click()
+    page.get_by_text("le brouillon est gardé").wait_for()
+    assert ligne.get_by_label("Prénoms", exact=True).input_value() == "Paul"
+    page.once("dialog", lambda d: d.dismiss())                         # « Abandonner ? » → Non : on reste
+    page.get_by_role("link", name="← Personnes").click()
+    page.wait_for_timeout(300)
+    assert "personne/po" in page.url and ligne.get_by_label("Prénoms", exact=True).input_value() == "Paul"
+    page.once("dialog", lambda d: d.accept())                          # → Oui : on part, rien n'est écrit
+    page.get_by_role("link", name="← Personnes").click()
+    page.get_by_role("region", name="Modifiées récemment").wait_for()
+    assert all("409" in e for e in erreurs)                           # le refus attendu, rien d'autre
     page.close()
 
 
 def test_geste_puis_annuler_depuis_le_bandeau(navigateur, adresse):
     page, erreurs = ouvrir(navigateur, adresse, "iphone", "personne/ph")
     page.get_by_role("heading", name="Hugo FRÊNE").wait_for()
+    page.get_by_role("button", name="Modifier la fiche").click()
     page.get_by_role("button", name="parent", exact=True).click()
-    page.get_by_placeholder("Prénom, nom, année…").fill("olga")
-    page.get_by_role("button", name="Olga CYPRÈS").click()
-    page.get_by_role("button", name="Relier").click()
-    page.get_by_role("link", name="Olga CYPRÈS").wait_for()
-    page.get_by_role("button", name="Annuler").click()
-    page.get_by_text("Annulé : Hugo FRÊNE : ajout d'un parent").wait_for()
-    page.get_by_role("link", name="Olga CYPRÈS").wait_for(state="detached")
+    ligne = page.get_by_role("group", name="Nouveau parent")
+    ligne.get_by_role("tab", name="Déjà dans l'arbre").click()
+    ligne.get_by_placeholder("Prénom, nom, année…").fill("olga")
+    ligne.get_by_role("button", name="Olga CYPRÈS").click()
+    page.get_by_role("region", name="Enregistrer la fiche").get_by_role("button", name="Enregistrer").click()
+    page.get_by_text("Olga CYPRÈS", exact=True).wait_for()
+    page.get_by_role("status").get_by_role("button", name="Annuler").click()
+    page.get_by_text("Annulé : Fiche de Hugo FRÊNE").wait_for()
+    page.get_by_text("Olga CYPRÈS", exact=True).wait_for(state="detached")
     sans_debordement(page)
     assert erreurs == []
     page.close()

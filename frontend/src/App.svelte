@@ -21,6 +21,7 @@
   import Arbre from './pages/Arbre.svelte'
   import { Button } from '$lib/components/ui/button/index.js'
   import { dernier, annuler, fermer } from '$lib/gestes.svelte.js'
+  import { peutQuitter } from '$lib/brouillon.svelte.js'
   import Services from '$lib/services/Services.svelte'   // 0.10.0 : écran commun (contrat 3)
   import Reglages from './pages/Reglages.svelte'
 
@@ -57,7 +58,15 @@
     return ''
   }
 
+  // 0.9.0 : une fiche avec des changements non enregistrés demande confirmation avant d'être quittée ; « Non » remet
+  // l'adresse d'avant sans recharger l'écran (replaceState ne relance pas hashchange).
+  let adresse = location.hash
   function naviguer() {
+    if (!peutQuitter()) {
+      history.replaceState(null, '', adresse)
+      return
+    }
+    adresse = location.hash
     page = lirePage()
     fiche = lireFiche()
   }

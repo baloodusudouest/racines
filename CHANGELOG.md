@@ -1,5 +1,21 @@
 # Journal des versions — Racines
 
+## 0.9.0 — 18 décembre 2026 (la fiche en brouillon, enregistrée d'un coup)
+- **Modifier la fiche** (demande de Julien) : toute la fiche passe en modification — identité, mariages, liens à
+  retirer, et des **personnes à ajouter** comme parent, conjoint, enfant, frère ou sœur (nouvelles : prénoms, nom,
+  genre, date de naissance ; ou déjà dans l'arbre). Rien n'est écrit avant **Enregistrer** : tout part d'un coup, en
+  **un seul geste** au journal, **un seul Annuler** ; une écriture qui échoue défait tout.
+- **Avec qui ?** sur chaque parent, enfant, frère ou sœur : familles de l'arbre et personnes du brouillon ; Racines
+  propose (enfant → le conjoint ajouté ici, deuxième parent → le premier, frère → par le parent ajouté ici), Julien
+  confirme. Nom de la fiche pré-rempli pour un enfant, un frère ou une sœur.
+- Barre fixe en bas : nombre de changements, Abandonner, Enregistrer. Un refus garde le brouillon et pointe le champ
+  en cause. Quitter la fiche (ou l'onglet) avec des changements demande confirmation.
+- Les « + parent / + enfant… » ouvrent la fiche en modification ; suggestions, « Demi-frère par … » et suppression
+  restent immédiates (hors modification). À traiter garde l'ajout immédiat.
+- Serveur : `Atelier.enregistrer_fiche`, route `POST /api/personnes/{h}/fiche`, `choix_ajout` dans la fiche ; étapes
+  sorties des gestes (`_ecrire_identite`, `_ecrire_couple`, `_ecrire_retrait`). Règles et verdicts d'Ultron :
+  `docs/fiche-en-brouillon.md`.
+
 ## 0.8.1 — 13 décembre 2026 (échanges avec carnet 3.23 : « arbre » au lieu de « treemich »)
 - carnet 3.23 ne parle plus de Treemich : le champ d'échange s'appelle `arbre` dans `GET /racines/contacts` (identifiant de la fiche de l'arbre reliée) et dans le corps de `POST /racines/liaison` et `POST /racines/deliaison` (`{uid, arbre}`). Racines suit (`app/carnet.py`, `app/arbre/controles.py`). **À installer avec carnet 3.23.0** : avec un carnet plus ancien, les contacts paraissent tous hors de l'arbre et les liaisons sont refusées.
 - L'attribut de Gramps « treemich » (ancien identifiant posé par la bascule) garde son nom : c'est une donnée de l'arbre, lue aussi par carnet.

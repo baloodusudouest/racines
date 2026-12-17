@@ -2,7 +2,7 @@
 
 Routes : /health (publique), /api/session, /api/connexion, /api/deconnexion,
 /api/bascule (essai et rapport de la bascule Treemich → Gramps),
-/api/personnes, /api/familles, /api/dates, /api/lieux, /api/journal (tranche 2 : fiche, liens, ajout, Annuler), /api/reglages et /api/restaurer (0.6.0),
+/api/personnes (0.9.0 : /api/personnes/{h}/fiche, tout d'un coup), /api/familles, /api/dates, /api/lieux, /api/journal (tranche 2 : fiche, liens, ajout, Annuler), /api/reglages et /api/restaurer (0.6.0),
 /externe/sauvegarde (jeton commun, pour l'Anneau), /api/maison/services et
 /api/maison/services/{id}/verifier (0.10.0, contrat 3 : session ou ANNEAU_CLE, voir maison.monter_services),
 puis l'interface.
@@ -404,6 +404,7 @@ def _completer(arbre: Arbre, h: str) -> dict:
     ecartees = _atelier().journal.ecartees()
     f["suggestions"] = [s for s in f["suggestions"] if s["cle"] not in ecartees]
     f["doublons"] = [d for d in f["doublons"] if d["cle"] not in ecartees]
+    f["choix_ajout"] = _atelier().options_ajout(arbre, h)     # 0.9.0 : « avec qui ? » de la fiche en brouillon
     return f
 
 
@@ -443,6 +444,15 @@ def lier(h: str, corps: dict = Body(...)):
     exiger_ecriture("Gramps")
     return _avec_fiche(_atelier().lier(h, str(corps.get("type", "")), cible=corps.get("cible"),
                                        nouvelle=corps.get("nouvelle"), famille=corps.get("famille")))
+
+
+@app.post("/api/personnes/{h}/fiche")
+def enregistrer_fiche(h: str, corps: dict = Body(...)):
+    """0.9.0 : toute la fiche en brouillon écrite d'un coup (identité, mariages, ajouts, retraits) : un geste, un
+    Annuler. Corps : {identite?, couples: [{famille, mariage, divorce}], ajouts: [{id, type, cible | nouvelle, avec}],
+    retraits: [{type, autre, famille}]} ; « avec » : poignée de famille, « nouvelle » ou « brouillon:<id> »."""
+    exiger_ecriture("Gramps")
+    return _avec_fiche(_atelier().enregistrer_fiche(h, corps))
 
 
 @app.post("/api/personnes/{h}/liens/retirer")

@@ -14,7 +14,7 @@ from __future__ import annotations
 import copy
 import threading
 import uuid
-from typing import Callable
+from typing import Callable, ClassVar
 
 from ..bascule.gramps import ErreurGramps, ObjetChange, Perime
 from . import dates
@@ -353,73 +353,76 @@ class Atelier:
         self.journal.poser_personne(r["geste"], r["poignee"] or "")
 
     def modifier(self, h: str, d: dict) -> dict:
-        def calcul(arbre: Arbre, ex: Execution) -> str:
-            if h not in arbre.personnes:
-                raise Refus("Cette personne n'est plus dans l'arbre.")
-            p = arbre.personnes[h]
-            nouveaux: list[dict] = []
-            ajouts_refs: list[dict] = []
-            for cle, type_, index in (("naissance", "Birth", "birth_ref_index"), ("deces", "Death", "death_ref_index")):
-                if cle not in d:
-                    continue
-                voulu = d.get(cle) or {}
-                date = _date(voulu.get("date"), cle)
-                lieu_txt = (voulu.get("lieu") or "").strip()
-                garder = bool(date or lieu_txt or (cle == "deces" and voulu.get("decede")))
-                ev = arbre.evenement(p, index)
-                if ev and not garder:
-                    ex.suppr("events", ev["handle"])
-                elif ev:
-                    lieu = self._lieu(arbre, lieu_txt, nouveaux)
-                    ex.creer(nouveaux)
-                    nouveaux = []
-                    avant = (dates.afficher(ev.get("date")), ev.get("place") or "")
-                    if avant != (dates.afficher(date), lieu):
-                        def changer(o, date=date, lieu=lieu):
-                            o["date"] = date or dict(DATE_VIDE)
-                            o["place"] = lieu
-                        ex.maj("events", ev["handle"], changer)
-                elif garder:
-                    nouvel = self._evenement(arbre, type_, date, lieu_txt, nouveaux)
-                    ex.creer(nouveaux + [nouvel])
-                    nouveaux = []
-                    ajouts_refs.append({"_class": "EventRef", "ref": nouvel["handle"], "role": "Primary"})
-            identite = {k: d[k] for k in ("prenoms", "nom", "surnom", "genre") if k in d}
-            n0 = p.get("primary_name") or {}
-            prenoms_final = (identite.get("prenoms", n0.get("first_name", "")) or "").strip()
-            nom_final = (identite["nom"] or "").strip() if "nom" in identite else " ".join(
-                s.get("surname", "") for s in n0.get("surname_list") or []).strip()
-            if not prenoms_final and not nom_final:
-                raise Refus("Il faut au moins un prénom ou un nom.", "prenoms")
+        return self.jouer(f"Modification de {self._nom(h)}", h,
+                          lambda arbre, ex: self._ecrire_identite(arbre, ex, h, d))
 
-            def changer_personne(o: dict) -> None:
-                n = o.setdefault("primary_name", {"_class": "Name"})
-                if "prenoms" in identite:
-                    n["first_name"] = (identite["prenoms"] or "").strip()
-                if "surnom" in identite:
-                    n["nick"] = (identite["surnom"] or "").strip()
-                if "nom" in identite:
-                    liste = n.setdefault("surname_list", [])
-                    if liste:
-                        liste[0]["surname"] = (identite["nom"] or "").strip()
-                    else:
-                        liste.append({"_class": "Surname", "surname": (identite["nom"] or "").strip(),
-                                      "primary": True})
-                if "genre" in identite:
-                    o["gender"] = self._genre(identite["genre"], o.get("gender", INCONNU))
-                o.setdefault("event_ref_list", []).extend(ajouts_refs)
+    def _ecrire_identite(self, arbre: Arbre, ex: Execution, h: str, d: dict) -> str:
+        """Identité, naissance, décès d'une personne (rien n'est écrit si rien ne change)."""
+        if h not in arbre.personnes:
+            raise Refus("Cette personne n'est plus dans l'arbre.")
+        p = arbre.personnes[h]
+        nouveaux: list[dict] = []
+        ajouts_refs: list[dict] = []
+        for cle, type_, index in (("naissance", "Birth", "birth_ref_index"), ("deces", "Death", "death_ref_index")):
+            if cle not in d:
+                continue
+            voulu = d.get(cle) or {}
+            date = _date(voulu.get("date"), cle)
+            lieu_txt = (voulu.get("lieu") or "").strip()
+            garder = bool(date or lieu_txt or (cle == "deces" and voulu.get("decede")))
+            ev = arbre.evenement(p, index)
+            if ev and not garder:
+                ex.suppr("events", ev["handle"])
+            elif ev:
+                lieu = self._lieu(arbre, lieu_txt, nouveaux)
+                ex.creer(nouveaux)
+                nouveaux = []
+                avant = (dates.afficher(ev.get("date")), ev.get("place") or "")
+                if avant != (dates.afficher(date), lieu):
+                    def changer(o, date=date, lieu=lieu):
+                        o["date"] = date or dict(DATE_VIDE)
+                        o["place"] = lieu
+                    ex.maj("events", ev["handle"], changer)
+            elif garder:
+                nouvel = self._evenement(arbre, type_, date, lieu_txt, nouveaux)
+                ex.creer(nouveaux + [nouvel])
+                nouveaux = []
+                ajouts_refs.append({"_class": "EventRef", "ref": nouvel["handle"], "role": "Primary"})
+        identite = {k: d[k] for k in ("prenoms", "nom", "surnom", "genre") if k in d}
+        n0 = p.get("primary_name") or {}
+        prenoms_final = (identite.get("prenoms", n0.get("first_name", "")) or "").strip()
+        nom_final = (identite["nom"] or "").strip() if "nom" in identite else " ".join(
+            s.get("surname", "") for s in n0.get("surname_list") or []).strip()
+        if not prenoms_final and not nom_final:
+            raise Refus("Il faut au moins un prénom ou un nom.", "prenoms")
 
-            n = p.get("primary_name") or {}
-            change = bool(ajouts_refs) or any([
-                "prenoms" in identite and (identite["prenoms"] or "").strip() != n.get("first_name", ""),
-                "surnom" in identite and (identite["surnom"] or "").strip() != (n.get("nick") or ""),
-                "nom" in identite and (identite["nom"] or "").strip() != " ".join(
-                    s.get("surname", "") for s in n.get("surname_list") or []).strip(),
-                "genre" in identite and self._genre(identite["genre"], p.get("gender")) != p.get("gender")])
-            if change:
-                ex.maj("people", h, changer_personne)
-            return h
-        return self.jouer(f"Modification de {self._nom(h)}", h, calcul)
+        def changer_personne(o: dict) -> None:
+            n = o.setdefault("primary_name", {"_class": "Name"})
+            if "prenoms" in identite:
+                n["first_name"] = (identite["prenoms"] or "").strip()
+            if "surnom" in identite:
+                n["nick"] = (identite["surnom"] or "").strip()
+            if "nom" in identite:
+                liste = n.setdefault("surname_list", [])
+                if liste:
+                    liste[0]["surname"] = (identite["nom"] or "").strip()
+                else:
+                    liste.append({"_class": "Surname", "surname": (identite["nom"] or "").strip(),
+                                  "primary": True})
+            if "genre" in identite:
+                o["gender"] = self._genre(identite["genre"], o.get("gender", INCONNU))
+            o.setdefault("event_ref_list", []).extend(ajouts_refs)
+
+        n = p.get("primary_name") or {}
+        change = bool(ajouts_refs) or any([
+            "prenoms" in identite and (identite["prenoms"] or "").strip() != n.get("first_name", ""),
+            "surnom" in identite and (identite["surnom"] or "").strip() != (n.get("nick") or ""),
+            "nom" in identite and (identite["nom"] or "").strip() != " ".join(
+                s.get("surname", "") for s in n.get("surname_list") or []).strip(),
+            "genre" in identite and self._genre(identite["genre"], p.get("gender")) != p.get("gender")])
+        if change:
+            ex.maj("people", h, changer_personne)
+        return h
 
     def _nom(self, h: str) -> str:
         try:
@@ -477,9 +480,11 @@ class Atelier:
                     else:
                         raise Refus("Cette famille a déjà deux parents.")
                 ex.maj("families", choisie, entrer)
-            else:
-                pere, mere = self._cases(arbre, p)
-                ex.creer([self._nouvelle_famille(pere, mere, [e])])
+                return choisie
+            pere, mere = self._cases(arbre, p)
+            nouvelle_f = self._nouvelle_famille(pere, mere, [e])
+            ex.creer([nouvelle_f])
+            return nouvelle_f["handle"]
         return ecrire
 
     def _plan_enfant(self, arbre: Arbre, p: str, cible, famille, nouvelle: bool):
@@ -490,13 +495,15 @@ class Atelier:
         choisie = self._choisir(arbre, familles, famille, p, "Avec qui ?", "Sans autre parent",
                                 direct=lambda: len(familles) == 1)
 
-        def ecrire(ex: Execution, arbre: Arbre, e: str) -> None:
+        def ecrire(ex: Execution, arbre: Arbre, e: str) -> str:
             if choisie:
                 ex.maj("families", choisie,
                        lambda o: o.setdefault("child_ref_list", []).append({"_class": "ChildRef", "ref": e}))
-            else:
-                pere, mere = self._cases(arbre, p)
-                ex.creer([self._nouvelle_famille(pere, mere, [e])])
+                return choisie
+            pere, mere = self._cases(arbre, p)
+            nouvelle_f = self._nouvelle_famille(pere, mere, [e])
+            ex.creer([nouvelle_f])
+            return nouvelle_f["handle"]
         return ecrire
 
     def _plan_conjoint(self, arbre: Arbre, p: str, cible, famille, nouvelle: bool):
@@ -505,12 +512,14 @@ class Atelier:
         if any(texte_type(f.get("type")) == "Married" for f in communes):
             raise Refus(f"{arbre.nom(p)} et {arbre.nom(cible)} sont déjà en couple.")
 
-        def ecrire(ex: Execution, arbre: Arbre, c: str) -> None:
+        def ecrire(ex: Execution, arbre: Arbre, c: str) -> str:
             if communes:            # parents ensemble sans être en couple : la famille passe en couple (Ultron 7)
                 ex.maj("families", communes[0]["handle"], lambda o: o.update(type="Married"))
-            else:
-                pere, mere = self._cases(arbre, p, c)
-                ex.creer([self._nouvelle_famille(pere, mere, [], "Married")])
+                return communes[0]["handle"]
+            pere, mere = self._cases(arbre, p, c)
+            nouvelle_f = self._nouvelle_famille(pere, mere, [], "Married")
+            ex.creer([nouvelle_f])
+            return nouvelle_f["handle"]
         return ecrire
 
     def _plan_frere(self, arbre: Arbre, p: str, cible, famille, nouvelle: bool):
@@ -522,12 +531,14 @@ class Atelier:
                                 "Sans parents écrits (famille de frères et sœurs à part)",
                                 direct=lambda: len(familles) == 1)
 
-        def ecrire(ex: Execution, arbre: Arbre, s: str) -> None:
+        def ecrire(ex: Execution, arbre: Arbre, s: str) -> str:
             if choisie:
                 ex.maj("families", choisie,
                        lambda o: o.setdefault("child_ref_list", []).append({"_class": "ChildRef", "ref": s}))
-            else:
-                ex.creer([self._nouvelle_famille(None, None, [p, s])])
+                return choisie
+            nouvelle_f = self._nouvelle_famille(None, None, [p, s])
+            ex.creer([nouvelle_f])
+            return nouvelle_f["handle"]
         return ecrire
 
     def _choisir(self, arbre: Arbre, familles: list[dict], famille: str | None, pour: str, question: str,
@@ -546,27 +557,213 @@ class Atelier:
             return familles[0]["handle"]
         raise Choix(question, self._options(arbre, familles, pour, libelle_nouvelle))
 
+    # ---------------------------------------------------------------- fiche enregistrée d'un coup (0.9.0)
+    # Choix de Julien (18/12/2026) : « Modifier la fiche » met toute la fiche en brouillon (identité, mariages,
+    # personnes ajoutées ou reliées, liens retirés) ; « Enregistrer » écrit tout en UN geste (un seul Annuler) ;
+    # « avec qui ? » proposé par ligne, Julien confirme. Règles et verdicts d'Ultron : docs/fiche-en-brouillon.md.
+    LIBELLES_NOUVELLE: ClassVar[dict[str, str]] = {"parent": "À part : seul parent nommé, sans l'autre", "enfant": "Sans autre parent",
+                         "frere": "Sans parents écrits (famille de frères et sœurs à part)"}
+    MAX_AJOUTS = 30
+    BROUILLON = "brouillon:"
+    # type de la ligne → type de la ligne du brouillon qu'elle peut désigner comme « avec »
+    AVEC_BROUILLON: ClassVar[dict[str, str]] = {"enfant": "conjoint", "parent": "parent", "frere": "parent"}
+    ORDRE = ("conjoint", "parent", "enfant", "frere")
+
+    def _familles_choix(self, arbre: Arbre, h: str, type_: str) -> tuple[list[dict], bool]:
+        """Les familles où une ligne de ce type peut entrer, et si la seule est choisie d'office (comme _plan_*)."""
+        if type_ == "parent":
+            fs = [f for f in arbre.familles_de_parents(h) if len(arbre.parents_de_famille(f)) == 1]
+            return fs, len(fs) == 1 and arbre.enfants_de_famille(fs[0]) == [h]
+        if type_ == "enfant":
+            fs = arbre.familles_comme_parent(h)
+            return fs, len(fs) == 1
+        if type_ == "frere":
+            fs = arbre.familles_de_parents(h)
+            return fs, len(fs) == 1
+        return [], False
+
+    def options_ajout(self, arbre: Arbre, h: str) -> dict:
+        """Pour la fiche en brouillon : par type de lien, les choix « avec qui ? » et celui proposé d'office."""
+        rendu = {}
+        for type_ in ("parent", "enfant", "frere"):
+            fs, direct = self._familles_choix(arbre, h, type_)
+            options = self._options(arbre, fs, h, self.LIBELLES_NOUVELLE[type_])
+            defaut = NOUVELLE if not fs else (fs[0]["handle"] if direct else None)
+            rendu[type_] = {"options": options, "defaut": defaut}
+        return rendu
+
+    def _verifier_lot(self, arbre: Arbre, h: str, d: dict) -> tuple[list[dict], list[dict], list[dict]]:
+        """Tout est vérifié AVANT la première écriture. Une erreur sur une ligne porte le champ « <id>.<champ> »."""
+        if h not in arbre.personnes:
+            raise Refus("Cette personne n'est plus dans l'arbre.")
+        ajouts = [dict(a) for a in d.get("ajouts") or []]
+        retraits = [dict(r) for r in d.get("retraits") or []]
+        couples = [dict(c) for c in d.get("couples") or []]
+        if len(ajouts) > self.MAX_AJOUTS:
+            raise Refus(f"Au plus {self.MAX_AJOUTS} personnes d'un coup : enregistre, puis continue.")
+        if d.get("identite"):
+            ident = d["identite"]
+            for cle in ("naissance", "deces"):
+                _date((ident.get(cle) or {}).get("date"), cle)
+            if "prenoms" in ident and "nom" in ident and \
+                    not (ident.get("prenoms") or "").strip() and not (ident.get("nom") or "").strip():
+                raise Refus("Il faut au moins un prénom ou un nom.", "prenoms")
+        for c in couples:
+            if c.get("famille") not in [f["handle"] for f in arbre.familles_comme_parent(h)]:
+                raise Refus("Un des couples de la fiche n'est plus dans l'arbre : relis la fiche.")
+            for cle in ("mariage", "divorce"):
+                _date((c.get(cle) or {}).get("date"), cle)
+        ids = [str(a.get("id") or "") for a in ajouts]
+        if any(not i for i in ids) or len(set(ids)) != len(ids):
+            raise Refus("Brouillon illisible (lignes sans identifiant) : recharge la page.")
+        par_id = {a["id"]: a for a in ajouts}
+        cibles: dict[str, str] = {}
+        for a in ajouts:
+            i, t = a["id"], a.get("type")
+            if t not in self.ORDRE:
+                raise Refus("Type de lien inconnu.")
+            if a.get("nouvelle") and a.get("cible"):
+                raise Refus("Une ligne ne peut pas être à la fois une nouvelle personne et une personne de l'arbre.")
+            if a.get("nouvelle"):
+                n = a["nouvelle"]
+                if not (n.get("prenoms") or "").strip() and not (n.get("nom") or "").strip():
+                    raise Refus("Il faut au moins un prénom ou un nom.", f"{i}.prenoms")
+                try:
+                    _date((n.get("naissance") or {}).get("date"), "naissance")
+                except Refus as exc:
+                    raise Refus(str(exc), f"{i}.naissance") from exc
+            else:
+                c = a.get("cible")
+                if not c or c not in arbre.personnes:
+                    raise Refus("Choisis une personne de l'arbre, ou crée-la.", f"{i}.cible")
+                if c == h:
+                    raise Refus("Une personne ne peut pas être reliée à elle-même.", f"{i}.cible")
+                if c in cibles:
+                    raise Refus(f"{arbre.nom(c)} est deux fois dans le brouillon.", f"{i}.cible")
+                cibles[c] = i
+            avec = a.get("avec")
+            if t == "conjoint":
+                a["avec"] = None
+            elif not (isinstance(avec, str) and avec.startswith(self.BROUILLON)):
+                fs, direct = self._familles_choix(arbre, h, t)
+                poignees = [f["handle"] for f in fs]
+                if avec in (None, ""):
+                    if not fs:
+                        a["avec"] = NOUVELLE
+                    elif direct:
+                        a["avec"] = poignees[0]
+                    else:
+                        raise Refus("Choisis « avec qui ? » pour cette ligne.", f"{i}.avec")
+                elif avec != NOUVELLE and avec not in poignees:
+                    raise Refus("Ce choix « avec qui ? » ne convient plus (l'arbre a changé) : relis la fiche.",
+                                f"{i}.avec")
+                if a.get("cible"):              # « déjà parent »… : refusé avant toute écriture
+                    try:
+                        getattr(self, "_plan_" + t)(arbre, h, a["cible"], a["avec"], False)
+                    except Choix as exc:
+                        raise Refus(str(exc), f"{i}.avec") from exc
+                    except Refus as exc:
+                        raise Refus(str(exc), f"{i}.cible") from exc
+        # « avec » une autre ligne du brouillon, une fois les autres choix fixés
+        for a in ajouts:
+            i, t, avec = a["id"], a["type"], a.get("avec")
+            if not (isinstance(avec, str) and avec.startswith(self.BROUILLON)):
+                continue
+            autre = par_id.get(avec[len(self.BROUILLON):])
+            if not autre or autre is a or autre.get("type") != self.AVEC_BROUILLON[t]:
+                raise Refus("Ce choix « avec qui ? » ne convient pas.", f"{i}.avec")
+            if t == "parent":
+                # paire simple : l'autre parent du brouillon est « à part », ou désigne celui-ci ; pas de trio
+                if autre.get("avec") not in (NOUVELLE, self.BROUILLON + i) or \
+                        any(x is not a and x.get("avec") == avec for x in ajouts if x["type"] == "parent"):
+                    raise Refus("Deux parents au plus ensemble : mets l'autre « à part » ou choisis autrement.",
+                                f"{i}.avec")
+        for r in retraits:
+            if r.get("type") not in self.ORDRE or r.get("autre") not in arbre.personnes:
+                raise Refus("Un lien à retirer n'est plus dans l'arbre : relis la fiche.")
+            if r.get("autre") in cibles:
+                raise Refus(f"{arbre.nom(r['autre'])} est à la fois ajouté(e) et retiré(e) : garde un seul des deux.")
+        return ajouts, retraits, couples
+
+    def enregistrer_fiche(self, h: str, d: dict) -> dict:
+        """Toute la fiche en un geste : identité, mariages, ajouts (dans l'ordre conjoints, parents, enfants, frères et
+        sœurs), retraits. Arbre relu entre deux étapes ; une erreur défait tout (jouer)."""
+        arbre0 = Arbre.lire(self.g)
+        ajouts, retraits, couples = self._verifier_lot(arbre0, h, d)
+        nom = arbre0.nom(h)
+
+        def calcul(arbre: Arbre, ex: Execution) -> str:
+            aj, re_, co = self._verifier_lot(arbre, h, d)   # l'arbre a pu changer depuis (second essai)
+            if d.get("identite"):
+                self._ecrire_identite(arbre, ex, h, d["identite"])
+            for c in co:
+                arbre = Arbre.lire(self.g)
+                self._ecrire_couple(arbre, ex, c["famille"], c)
+            famille_de: dict[str, str] = {}                 # ligne du brouillon → famille où elle a été écrite
+            for type_ in self.ORDRE:
+                lignes = [x for x in aj if x["type"] == type_]
+                # une ligne « avec » une autre ligne passe après celles qui ne dépendent de rien
+                lignes.sort(key=lambda x: isinstance(x.get("avec"), str) and x["avec"].startswith(self.BROUILLON))
+                for a in lignes:
+                    arbre = Arbre.lire(self.g)
+                    avec = a.get("avec")
+                    if isinstance(avec, str) and avec.startswith(self.BROUILLON):
+                        autre = avec[len(self.BROUILLON):]
+                        avec = famille_de.get(autre, NOUVELLE if type_ == "parent" else None)
+                        if avec is None:
+                            raise Refus("Ce choix « avec qui ? » ne convient pas.", f"{a['id']}.avec")
+                    try:
+                        plan = getattr(self, "_plan_" + type_)(arbre, h, a.get("cible"), avec,
+                                                               bool(a.get("nouvelle")))
+                        c = self._personne_cible(arbre, ex, a.get("cible"), a.get("nouvelle"), h)
+                        famille_de[a["id"]] = plan(ex, arbre, c)
+                    except Choix as exc:
+                        raise Refus(str(exc), f"{a['id']}.avec") from exc
+                    except Refus as exc:
+                        if exc.champ:
+                            raise Refus(str(exc), f"{a['id']}.{exc.champ}") from exc
+                        raise Refus(str(exc), f"{a['id']}.cible") from exc
+            for r in re_:
+                arbre = Arbre.lire(self.g)
+                self._ecrire_retrait(arbre, ex, h, r["type"], r["autre"], r.get("famille"))
+            return h
+
+        morceaux = []
+        if d.get("identite") or couples:
+            morceaux.append("identité")
+        if ajouts:
+            morceaux.append(f"{len(ajouts)} lien{'s' if len(ajouts) > 1 else ''} ajouté{'s' if len(ajouts) > 1 else ''}")
+        if retraits:
+            morceaux.append(f"{len(retraits)} retiré{'s' if len(retraits) > 1 else ''}")
+        return self.jouer(f"Fiche de {nom} : " + (", ".join(morceaux) or "aucun changement"), h, calcul)
+
     # ---------------------------------------------------------------- délier
     def delier(self, h: str, type_: str, autre: str, famille: str | None = None) -> dict:
         if type_ not in ("parent", "enfant", "conjoint", "frere"):
             raise Refus("Type de lien inconnu.")
 
         def calcul(arbre: Arbre, ex: Execution) -> str:
-            if h not in arbre.personnes or autre not in arbre.personnes:
-                raise Refus("Cette personne n'est plus dans l'arbre.")
-            if type_ in ("parent", "enfant"):
-                p, e = (autre, h) if type_ == "parent" else (h, autre)
-                self._retirer_parent(arbre, ex, p, e, famille)
-            elif type_ == "conjoint":
-                self._retirer_conjoint(arbre, ex, h, autre, famille)
-            else:
-                self._retirer_frere(arbre, ex, h, autre)
+            self._ecrire_retrait(arbre, ex, h, type_, autre, famille)
             return h
         noms = {"parent": "parent", "enfant": "enfant", "conjoint": "conjoint", "frere": "frère ou sœur"}
         arbre = Arbre.lire(self.g)
         libelle = (f"{arbre.nom(h) if h in arbre.personnes else 'Une personne'} : "
                    f"{arbre.nom(autre) if autre in arbre.personnes else 'une personne'} retiré(e) comme {noms[type_]}")
         return self.jouer(libelle, h, calcul)
+
+    def _ecrire_retrait(self, arbre: Arbre, ex: Execution, h: str, type_: str, autre: str,
+                        famille: str | None) -> None:
+        if h not in arbre.personnes or autre not in arbre.personnes:
+            raise Refus("Cette personne n'est plus dans l'arbre.")
+        if type_ in ("parent", "enfant"):
+            p, e = (autre, h) if type_ == "parent" else (h, autre)
+            self._retirer_parent(arbre, ex, p, e, famille)
+        elif type_ == "conjoint":
+            self._retirer_conjoint(arbre, ex, h, autre, famille)
+        elif type_ == "frere":
+            self._retirer_frere(arbre, ex, h, autre)
+        else:
+            raise Refus("Type de lien inconnu.")
 
     def _retirer_parent(self, arbre: Arbre, ex: Execution, p: str, e: str, famille: str | None) -> None:
         familles = [f for f in arbre.familles_comme_parent(p) if e in arbre.enfants_de_famille(f)
@@ -874,45 +1071,49 @@ class Atelier:
     # ---------------------------------------------------------------- couple
     def couple(self, famille: str, d: dict) -> dict:
         def calcul(arbre: Arbre, ex: Execution) -> str | None:
-            f = arbre.familles.get(famille)
-            if not f:
-                raise Refus("Ce couple n'est plus dans l'arbre.")
-            nouveaux: list[dict] = []
-            ajouts: list[dict] = []
-            for cle, type_ in (("mariage", "Marriage"), ("divorce", "Divorce")):
-                if cle not in d:
-                    continue
-                voulu = d.get(cle) or {}
-                date = _date(voulu.get("date"), cle)
-                lieu_txt = (voulu.get("lieu") or "").strip()
-                ev = arbre.evenement_famille(f, type_)
-                if ev and not (date or lieu_txt):
-                    ex.suppr("events", ev["handle"])
-                elif ev:
-                    lieu = self._lieu(arbre, lieu_txt, nouveaux)
-                    ex.creer(nouveaux)
-                    nouveaux = []
-                    if (dates.afficher(ev.get("date")), ev.get("place") or "") != (dates.afficher(date), lieu):
-                        def changer(o, date=date, lieu=lieu):
-                            o["date"] = date or dict(DATE_VIDE)
-                            o["place"] = lieu
-                        ex.maj("events", ev["handle"], changer)
-                elif date or lieu_txt:
-                    nouvel = self._evenement(arbre, type_, date, lieu_txt, nouveaux)
-                    ex.creer(nouveaux + [nouvel])
-                    nouveaux = []
-                    ajouts.append({"_class": "EventRef", "ref": nouvel["handle"], "role": "Family"})
-            if ajouts or (texte_type(f.get("type")) != "Married" and d.get("mariage")):
-                def changer_famille(o):
-                    o.setdefault("event_ref_list", []).extend(ajouts)
-                    if len(arbre.parents_de_famille(f)) == 2:
-                        o["type"] = "Married"
-                ex.maj("families", famille, changer_famille)
+            self._ecrire_couple(arbre, ex, famille, d)
             return d.get("personne")
         arbre = Arbre.lire(self.g)
         f = arbre.familles.get(famille) or {}
         noms = " et ".join(arbre.nom(x) for x in arbre.parents_de_famille(f)) if f else "un couple"
         return self.jouer(f"Mariage et divorce de {noms}", d.get("personne") or "", calcul)
+
+    def _ecrire_couple(self, arbre: Arbre, ex: Execution, famille: str, d: dict) -> None:
+        """Mariage et divorce d'une famille (date + lieu ; vider retire l'événement)."""
+        f = arbre.familles.get(famille)
+        if not f:
+            raise Refus("Ce couple n'est plus dans l'arbre.")
+        nouveaux: list[dict] = []
+        ajouts: list[dict] = []
+        for cle, type_ in (("mariage", "Marriage"), ("divorce", "Divorce")):
+            if cle not in d:
+                continue
+            voulu = d.get(cle) or {}
+            date = _date(voulu.get("date"), cle)
+            lieu_txt = (voulu.get("lieu") or "").strip()
+            ev = arbre.evenement_famille(f, type_)
+            if ev and not (date or lieu_txt):
+                ex.suppr("events", ev["handle"])
+            elif ev:
+                lieu = self._lieu(arbre, lieu_txt, nouveaux)
+                ex.creer(nouveaux)
+                nouveaux = []
+                if (dates.afficher(ev.get("date")), ev.get("place") or "") != (dates.afficher(date), lieu):
+                    def changer(o, date=date, lieu=lieu):
+                        o["date"] = date or dict(DATE_VIDE)
+                        o["place"] = lieu
+                    ex.maj("events", ev["handle"], changer)
+            elif date or lieu_txt:
+                nouvel = self._evenement(arbre, type_, date, lieu_txt, nouveaux)
+                ex.creer(nouveaux + [nouvel])
+                nouveaux = []
+                ajouts.append({"_class": "EventRef", "ref": nouvel["handle"], "role": "Family"})
+        if ajouts or (texte_type(f.get("type")) != "Married" and d.get("mariage")):
+            def changer_famille(o):
+                o.setdefault("event_ref_list", []).extend(ajouts)
+                if len(arbre.parents_de_famille(f)) == 2:
+                    o["type"] = "Married"
+            ex.maj("families", famille, changer_famille)
 
     # ---------------------------------------------------------------- supprimer
     def supprimer(self, h: str, confirmation: str) -> dict:
