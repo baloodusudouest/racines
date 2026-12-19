@@ -6,6 +6,7 @@
   //  - tuile « Restaurer les réglages » : l'Anneau garde chaque nuit une copie des réglages de chaque appli
   //    (sans secret). On choisit une date, on voit ce qui changerait (avant → sauvegardé), on confirme.
   // 0.10.0 : la tuile « Dossier de données » vient d'ici (ce n'est pas un service extérieur : plus dans Connexion).
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
@@ -175,6 +176,7 @@
     {:else if gestes.length === 0}
       <p class="text-sm text-muted-foreground">Aucun geste pour l'instant.</p>
     {:else}
+      <Repliable titre="Gestes" nombre={gestes.length}>
       <ul class="flex flex-col divide-y rounded-xl border">
         {#each gestes as g (g.id)}
           <li class="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
@@ -188,6 +190,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     {/if}
     {#if messageJournal}<p class="text-sm" role="status">{messageJournal}</p>{/if}
   </section>
@@ -264,6 +267,7 @@
         {#if apercu.differences.length === 0}
           <p class="text-sm text-muted-foreground">Rien ne diffère des réglages actuels.</p>
         {:else}
+          <Repliable titre="Différences avec les réglages actuels" nombre={apercu.differences.length}>
           <ul class="flex flex-col divide-y rounded-xl border" aria-label="Différences">
             {#each apercu.differences as d}
               <li class="flex min-w-0 flex-col gap-0.5 px-3 py-2 text-sm">
@@ -274,6 +278,7 @@
               </li>
             {/each}
           </ul>
+          </Repliable>
           {#if confirmer}
             <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Confirmer la restauration">
               <span class="text-sm">Remplacer {apercu.differences.length} réglage{apercu.differences.length > 1 ? 's' : ''} ?</span>

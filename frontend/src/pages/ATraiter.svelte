@@ -4,6 +4,7 @@
   // (« … est-il aussi l'enfant de … ? »). Chaque geste s'annule depuis le bandeau ; « Laisser ainsi » / « Non »
   // écartent la ligne pour de bon. 0.5.0 : doublons. 0.7.0 (tranche 4) : incohérences, visages Immich et contacts carnet
   // hors de l'arbre (ajouter puis relier sur place, ou relier à une fiche), dates différentes de carnet.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { api } from '$lib/api.js'
   import { Button } from '$lib/components/ui/button/index.js'
   import Attente from '$lib/components/Attente.svelte'
@@ -149,6 +150,7 @@
         <h2 id="titre-noms" class="text-lg font-semibold">Noms à séparer</h2>
         <p class="text-sm text-muted-foreground">Prénom et nom de famille collés (pas en MAJUSCULES dans Treemich). Coupe proposée : le dernier mot devient le nom ; corrige si besoin.</p>
       </div>
+      <Repliable titre="Fiches aux noms collés" nombre={donnees.noms.length}>
       <ul class="flex flex-col gap-2">
         {#each donnees.noms as n (n.cle)}
           <li class="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4">
@@ -168,6 +170,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     </section>
   {/if}
 
@@ -177,6 +180,7 @@
         <h2 id="titre-doublons" class="text-lg font-semibold">Doublons probables</h2>
         <p class="text-sm text-muted-foreground">Même nom ou même visage Immich. « Fusionner » garde la fiche marquée et lui ajoute ce que l'autre sait en plus : liens, dates, lien Immich, et l'identifiant que carnet connaît (annulable). « Personnes différentes » : la paire ne revient plus.</p>
       </div>
+      <Repliable titre="Doublons à regarder" nombre={donnees.doublons.length}>
       <ul class="flex flex-col gap-2">
         {#each donnees.doublons as d (d.cle)}
           {@const c = choix(d)}
@@ -227,6 +231,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     </section>
   {/if}
 
@@ -236,6 +241,7 @@
         <h2 id="titre-liens" class="text-lg font-semibold">Liens suggérés</h2>
         <p class="text-sm text-muted-foreground">« Oui, relier » fait entrer la personne dans la famille proposée (annulable). Demi-frère ou demi-sœur : « Non », puis « + parent » sur sa fiche pour le seul parent commun.</p>
       </div>
+      <Repliable titre="Liens à confirmer" nombre={donnees.liens.length}>
       <ul class="flex flex-col gap-2">
         {#each donnees.liens as s (s.cle)}
           <li class="flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4">
@@ -249,6 +255,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     </section>
   {/if}
   {#if donnees.incoherences.length}
@@ -257,6 +264,7 @@
         <h2 id="titre-incoherences" class="text-lg font-semibold">Incohérences</h2>
         <p class="text-sm text-muted-foreground">Dates qui ne vont pas ensemble. Corrige sur la fiche, ou « Normal ainsi » (la ligne revient si une date change).</p>
       </div>
+      <Repliable titre="Fiches incohérentes" nombre={donnees.incoherences.length}>
       <ul class="flex flex-col gap-2">
         {#each donnees.incoherences as x (x.cle)}
           <li class="flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4">
@@ -269,6 +277,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     </section>
   {/if}
 
@@ -278,6 +287,7 @@
         <h2 id="titre-desaccords" class="text-lg font-semibold">Dates différentes de carnet</h2>
         <p class="text-sm text-muted-foreground">Le contact de carnet (iCloud) et la fiche de l'arbre ne disent pas la même date. Celle que tu gardes est écrite de l'autre côté : dans l'arbre, Annuler la défait ; dans carnet (iCloud), non.</p>
       </div>
+      <Repliable titre="Dates à départager" nombre={donnees.desaccords.length}>
       <ul class="flex flex-col gap-2">
         {#each donnees.desaccords as d (d.cle)}
           <li class="flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4">
@@ -291,6 +301,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     </section>
   {/if}
 
@@ -301,6 +312,7 @@
           <h2 id={'titre-' + sorte} class="text-lg font-semibold">{titre}</h2>
           <p class="text-sm text-muted-foreground">{aide}</p>
         </div>
+        <Repliable titre="Liste" nombre={donnees[sorte].length}>
         <ul class="flex flex-col gap-2">
           {#each donnees[sorte].slice(0, montres[sorte]) as x (x.cle)}
             <li class="flex min-w-0 flex-col gap-2 rounded-2xl border bg-card p-4">
@@ -350,6 +362,7 @@
             </li>
           {/each}
         </ul>
+        </Repliable>
         {#if donnees[sorte].length > montres[sorte]}
           <div><Button variant="ghost" class="h-10" onclick={() => (montres = { ...montres, [sorte]: montres[sorte] + 20 })}>Voir 20 de plus ({donnees[sorte].length - montres[sorte]} restants)</Button></div>
         {/if}

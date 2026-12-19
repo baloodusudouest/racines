@@ -125,6 +125,47 @@ def test_bascule_essai_affiche(navigateur, adresse, donnees, taille):
 
 
 @pytest.mark.parametrize("taille", TAILLES)
+def test_liste_de_plus_de_5_lignes_repliee_au_depart(navigateur, adresse, donnees, taille):
+    """0.10.0 : une liste de plus de 5 éléments est repliée au départ, s'ouvre au clic, se referme, et l'appli n'en garde aucune
+    mémoire ; une liste d'écarts (« à corriger ») reste ouverte."""
+    from app.bascule.__main__ import resume_essai
+    from app.bascule.treemich import Treemich
+    from tests.faux_services import FauxTreemich
+    inst = Treemich("http://t", "a@b", "x", transport=httpx.MockTransport(FauxTreemich())).instantane()
+    (donnees / "bascule").mkdir(exist_ok=True)
+    fichier = donnees / "bascule" / "essai.json"
+    avant = fichier.read_text() if fichier.exists() else None
+    essai = resume_essai(inst, "treemich-20261212-170000.json")
+    essai["a_verifier"] = [f"Ligne à vérifier {i}" for i in range(1, 8)]
+    fichier.write_text(json.dumps(essai))
+    try:
+        page, erreurs = ouvrir(navigateur, adresse, taille)
+        region = page.get_by_role("region", name="À vérifier")
+        region.wait_for()
+        liste = region.locator("details[data-repliable]")
+        assert int(liste.locator("summary [aria-label$='éléments']").inner_text()) == 7
+        assert not liste.evaluate("(d) => d.open")                                # plus de 5 : repliée au départ
+        assert not region.get_by_text("Ligne à vérifier 1").is_visible()
+        liste.locator("summary").click()
+        assert liste.evaluate("(d) => d.open")
+        region.get_by_text("Ligne à vérifier 1").wait_for(state="visible")
+        sans_debordement(page)
+        liste.locator("summary").click()
+        assert not liste.evaluate("(d) => d.open")
+        liste.locator("summary").click()                                           # rouverte, puis rechargement : aucune mémoire
+        page.reload()
+        region.wait_for()
+        assert not region.locator("details[data-repliable]").evaluate("(d) => d.open")
+        assert erreurs == []
+        page.close()
+    finally:
+        if avant is None:
+            fichier.unlink()
+        else:
+            fichier.write_text(avant)
+
+
+@pytest.mark.parametrize("taille", TAILLES)
 def test_bascule_sauvegarde_affichee(navigateur, adresse, donnees, taille):
     (donnees / "sauvegardes").mkdir(exist_ok=True)
     (donnees / "sauvegardes" / "derniere.json").write_text(json.dumps({

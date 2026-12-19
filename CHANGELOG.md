@@ -1,5 +1,12 @@
 # Journal des versions — Racines
 
+## 0.10.0 — 19 décembre 2026 (listes repliables)
+Choix de Julien (19/12/2026) : toute liste vit dans un bloc qu'on peut replier pour moins faire défiler ; ouverte au départ jusqu'à 5 éléments, repliée au-delà ; aucune mémoire de l'état (un rechargement repart de l'état de départ). Composant `Repliable` du socle 0.15.0 (`frontend/src/lib/components/Repliable.svelte`, copié tel quel).
+- **Listes passées dans `Repliable`** : À traiter › Fiches aux noms collés, › Doublons à regarder, › Liens à confirmer, › Fiches incohérentes, › Dates à départager, › Visages Immich hors de l'arbre, › Contacts carnet hors de l'arbre ; Réglages › Gestes, › Différences avec les réglages actuels ; Bascule › Écarts (forcée ouverte), À vérifier, Non repris, Hors comparaison, › Champs pas encore traduits, › Écarts avec la sauvegarde. Les listes d'À traiter se replient sous leur titre : les tuiles du haut y mènent toujours.
+- **Laissées telles quelles** : navigation et onglets, liste « Tout l'arbre » et « Modifiées récemment » de Personnes (liste principale de l'écran), résultats de recherche d'une personne à relier, listes de personnes de la fiche (parents, conjoints, enfants, frères et sœurs : elles se modifient sur place), suggestions de la fiche, arbre dessiné, cases à cocher et choix de formulaires, tuiles de À traiter, listes du guide d'un service.
+- Test : `test_liste_de_plus_de_5_lignes_repliee_au_depart` (écran PC et iPhone : sept lignes à vérifier, liste repliée au départ, s'ouvre au clic, se referme, rechargement : repliée de nouveau).
+- **Jamais essayé sur la vraie installation** : l'affichage sur PC et iPhone réels.
+
 ## 0.9.0 — 18 décembre 2026 (la fiche en brouillon, enregistrée d'un coup)
 - **Modifier la fiche** (demande de Julien) : toute la fiche passe en modification — identité, mariages, liens à
   retirer, et des **personnes à ajouter** comme parent, conjoint, enfant, frère ou sœur (nouvelles : prénoms, nom,

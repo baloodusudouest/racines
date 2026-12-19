@@ -2,6 +2,7 @@
   // Bascule (0.1.0, tranche 1) : où en est le passage de l'arbre de Treemich à Gramps Web.
   // L'écran lit le dernier essai et le dernier rapport écrits par `python -m app.bascule` ; il n'écrit rien.
   // C'est l'écran de la porte après la tranche 1 : Julien y vérifie les comptes et les écarts avant de continuer.
+  import Repliable from '$lib/components/Repliable.svelte'
   import { onMount } from 'svelte'
   import { api } from '$lib/api.js'
   import Attente from '$lib/components/Attente.svelte'
@@ -103,11 +104,13 @@
         <section aria-label={titre}>
           <h2 class="text-intertitre">{titre} <span class="chiffre text-muted-foreground">{lignes.length}</span></h2>
           <p class="text-petit text-muted-foreground">{aide}</p>
+          <Repliable titre="Lignes" nombre={lignes.length} ouvert={titre === 'Écarts'}>
           <ul class="mt-2 flex flex-col gap-1 text-secondaire">
             {#each lignes as ligne}
               <li class="rounded-lg border px-3 py-2 break-words">{ligne}</li>
             {/each}
           </ul>
+          </Repliable>
         </section>
       {/if}
     {/each}
@@ -116,11 +119,13 @@
       <section aria-label="Champs pas encore traduits">
         <h2 class="text-intertitre">Champs de Treemich pas encore traduits</h2>
         <p class="text-petit text-muted-foreground">Gardés dans l'instantané brut : rien n'est perdu, mais rien n'est encore écrit dans Gramps.</p>
+        <Repliable titre="Champs pas encore traduits" nombre={inconnus.length}>
         <ul class="mt-2 flex flex-col gap-1 text-secondaire">
           {#each inconnus as [ou, champs]}
             <li class="rounded-lg border px-3 py-2 break-words"><span class="text-muted-foreground">{ou} :</span> {champs.join(', ')}</li>
           {/each}
         </ul>
+        </Repliable>
       </section>
     {/if}
   {/if}
@@ -141,11 +146,13 @@
         {quand(sv.le)} · {sv.fichier} · {Math.round(sv.taille / 1024)} Ko · {sv.gardes} gardée(s), 30 jours · chaque nuit à 02:30
       </p>
       {#if !sv.comparaison.equivalent}
+        <Repliable titre="Écarts avec la sauvegarde" nombre={sv.comparaison.ecarts.length}>
         <ul class="mt-2 flex flex-col gap-1 text-secondaire">
           {#each sv.comparaison.ecarts.slice(0, 20) as ligne}
             <li class="rounded-lg border px-3 py-2 break-words">{ligne}</li>
           {/each}
         </ul>
+        </Repliable>
       {/if}
     </section>
   {/if}

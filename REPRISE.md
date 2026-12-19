@@ -3,6 +3,12 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (19/12/2026) — 0.10.0 : listes repliables
+
+- `Repliable` du socle 0.15.0 (ouvertes jusqu'à 5 éléments, repliées au-delà, aucune mémoire) : voir `CHANGELOG.md` pour les listes. Laissées telles quelles : navigation et onglets, liste « Tout l'arbre » et « Modifiées récemment » de Personnes (liste principale de l'écran), résultats de recherche d'une personne à relier, listes de personnes de la fiche (parents, conjoints, enfants, frères et sœurs : elles se modifient sur place), suggestions de la fiche, arbre dessiné, cases à cocher et choix de formulaires, tuiles de À traiter, listes du guide d'un service.
+- À décider avec Julien : replier aussi « Tout l'arbre » (Personnes) et les listes de personnes de la fiche ?
+- Jamais essayé sur la vraie installation : l'affichage sur PC et iPhone réels.
+
 ## État (18/12/2026) — 0.9.0 : la fiche en brouillon, enregistrée d'un coup
 
 - « Modifier la fiche » : identité, mariages, ajouts (nouvelles personnes ou personnes de l'arbre, avec « Avec qui ? »),
