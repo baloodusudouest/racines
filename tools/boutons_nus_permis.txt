@@ -1,0 +1,2 @@
+# Exceptions au contrôle des boutons (tools/controle_boutons.py) : « chemin relatif à frontend/src  # raison ».
+pages/Arbre.svelte  # les cases de l'arbre sont des groupes SVG (<g role="button">) : toucher recentre, appui long relie ; un Button HTML ne se place pas dans un dessin SVG. Les autres boutons de l'écran sont des Button.

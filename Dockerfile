@@ -28,6 +28,8 @@ RUN pip install --no-cache-dir /wheels/* && rm -rf /wheels
 
 WORKDIR /app
 COPY app ./app
+# 0.11.0 : le journal des versions (Réglages, écran « Changelog » de la version) lit /app/CHANGELOG.md
+COPY CHANGELOG.md ./CHANGELOG.md
 COPY --from=interface /app/static ./app/static
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod 755 /entrypoint.sh

@@ -3,6 +3,28 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (21/12/2026) — 0.11.0 : charte commune 0.17.0 (socle 0.17.8)
+
+- **Fait** : rail (À traiter en premier avec son nombre, Arbre, Personnes, Connexion, Réglages ; version en bas → changelog) ;
+  ouverture sur l'Arbre (`lib/config.js`) ; À traiter en tuiles (`pages/ATraiter.svelte`, une liste ouverte à la fois) ;
+  Réglages du socle sans bloc propre (Restaurer, Journal, état dont « Sauvegarde de Gramps ») ; Connexion
+  (`pages/EcranConnexion.svelte` + `lib/connexion/ReglagesCarnet.svelte` : groupes de carnet sur la fiche carnet) ; écran Bascule,
+  fiche Treemich, `message_accueil`, `/api/bascule`, `/api/essai-ecriture` retirés ; boutons et échelle de texte du socle
+  (`tools/controle_boutons.py`, exception déclarée pour les cases SVG de l'Arbre) ; plus de `confirm()`.
+- **Journal commun** (`app/journal.py`, signé, `journal.db`) : lignes de gestes dans `app/arbre/gestes_au_journal.py` ; le registre
+  de transactions (`journal.sqlite`, `app/arbre/transactions.py`, classe `Transactions`, ex-`Journal`) reste le moteur d'Annuler ;
+  ligne et clé de reprise (`racines-geste-<n°>-<empreinte>`) dans la même transaction ; reprise de l'ancien historique au démarrage
+  (`gj.rattraper`, en fond ; `cfg.synchrone` pour les tests) ; annuleurs dans `app/main.py` (`_defaire_geste`, `_defaire_reglage`,
+  `_defaire_liaison_carnet`, suggestions écartées).
+- **Contrats inchangés** : `/health`, `/externe/sauvegarde`, `/api/maison/services` (sans la fiche Treemich, avec `reglages` sur
+  carnet), `/api/maison/a-traiter` (+ tuile `donnees`), corps envoyés à carnet, écritures dans Gramps.
+- **Hors lot, à faire** : la nouvelle vue de l'arbre (lignée ascendante, descendants directs, frères et sœurs, conjoints, sans cousins).
+- **À faire côté coffre / stack** (par Vision) : note Racines, flux Treemich → Racines (retiré), tuile, variables `RACINES_TREEMICH_*`
+  et `CARNET_TREEMICH_*` de la stack, `homelab.yml`. Copie de nuit des bases (`maison.HEURES_COPIE` ne connaît pas Racines) : à inscrire
+  dans le socle avant de brancher `maison.planifier_copie` sur `journal.db` et `journal.sqlite`.
+- **Jamais essayé sur la vraie installation** : la reprise de l'ancien historique au Journal sur les vrais gestes, Annuler d'un geste
+  sur le vrai Gramps Web depuis le Journal, l'alerte « Dossier de données », l'affichage sur PC et iPhone réels.
+
 ## État (19/12/2026) — 0.10.0 : listes repliables
 
 - `Repliable` du socle 0.15.0 (ouvertes jusqu'à 5 éléments, repliées au-delà, aucune mémoire) : voir `CHANGELOG.md` pour les listes. Laissées telles quelles : navigation et onglets, liste « Tout l'arbre » et « Modifiées récemment » de Personnes (liste principale de l'écran), résultats de recherche d'une personne à relier, listes de personnes de la fiche (parents, conjoints, enfants, frères et sœurs : elles se modifient sur place), suggestions de la fiche, arbre dessiné, cases à cocher et choix de formulaires, tuiles de À traiter, listes du guide d'un service.

@@ -1,21 +1,12 @@
-"""Essais des fiches « Connexion » (0.1.1) : de vrais essais, avec les comptes de la bascule, rien d'écrit.
+"""Essai de la fiche « Connexion » de Gramps Web (0.1.1) : un vrai essai, avec le compte « racines », rien d'écrit.
 
-0.1.0 faisait un GET sans compte : Treemich et Gramps Web répondaient 401, la fiche disait « ne répond pas » alors
-que les deux services étaient joignables. Ici : Treemich = connexion du compte de carnet (POST /auth/login, qui
-n'écrit rien) ; Gramps Web = jeton du compte « racines » puis GET /api/metadata/ (versions).
+0.1.0 faisait un GET sans compte : Gramps Web répondait 401, la fiche disait « ne répond pas » alors que le service était
+joignable. Ici : jeton du compte « racines » puis GET /api/metadata/ (versions).
+0.11.0 : l'essai de Treemich est retiré avec sa fiche (Treemich sort de la stack) ; `python -m app.bascule instantane` garde son client.
 """
 from __future__ import annotations
 
 from .gramps import ErreurGramps, Gramps
-from .treemich import ErreurTreemich, Treemich
-
-
-def essai_treemich(t: Treemich) -> tuple[bool, str]:
-    try:
-        t._connecter()
-    except ErreurTreemich as exc:
-        raise RuntimeError(str(exc)) from None
-    return True, "Compte accepté (lecture seule)."
 
 
 def essai_gramps(g: Gramps) -> tuple[bool, str]:

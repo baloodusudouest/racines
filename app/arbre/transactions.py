@@ -1,4 +1,8 @@
-"""Journal des gestes de Racines (tranche 2) : une petite base SQLite dans le dossier de données.
+"""Registre des transactions de Racines (tranche 2, renommé en 0.11.0) : une petite base SQLite dans le dossier de données.
+
+0.11.0 : ce n'est plus « le journal » (le Journal commun, `app/journal.py`, est le seul historique qui s'affiche). Ici reste le
+MOTEUR de l'annulation : chaque geste y garde ses transactions Gramps (ancien et nouvel état des objets), dont Annuler a besoin.
+Le fichier `journal.sqlite` et la table `gestes` gardent leur nom (les données existantes ne bougent pas).
 
 Un geste (ajouter un parent, supprimer une personne…) = une ou plusieurs écritures dans Gramps ; chacune a rendu sa
 transaction (ancien et nouvel état des objets). Le journal garde le geste et TOUTES ses transactions, mises bout à bout
@@ -16,7 +20,7 @@ from pathlib import Path
 FAIT, ANNULE, PARTIEL, PERIME = "fait", "annulé", "partiel", "périmé"
 
 
-class Journal:
+class Transactions:
     def __init__(self, chemin: Path):
         self.chemin = chemin
         self._verrou = threading.Lock()
@@ -51,6 +55,12 @@ class Journal:
             r = c.execute("SELECT suite FROM suites WHERE geste = ?", (ident,)).fetchone()
         return json.loads(r["suite"]) if r else {}
 
+    def dernier(self) -> str | None:
+        """0.11.0 : le moment (ISO) du dernier geste fait, pour la fiche « Gramps Web » de Connexion ; None s'il n'y en a pas."""
+        with self._connexion() as c:
+            r = c.execute("SELECT quand FROM gestes WHERE etat IN (?, ?) ORDER BY id DESC LIMIT 1", (FAIT, PARTIEL)).fetchone()
+        return r["quand"] if r else None
+
     def lire(self, ident: int) -> dict | None:
         with self._connexion() as c:
             r = c.execute("SELECT * FROM gestes WHERE id = ?", (ident,)).fetchone()
@@ -77,10 +87,16 @@ class Journal:
                       (etat, datetime.now().astimezone().isoformat(timespec="seconds") if etat == ANNULE else "",
                        ident))
 
-    def ecarter(self, cle: str) -> None:
+    def ecarter(self, cle: str) -> bool:
+        """Vrai si la suggestion vient d'être écartée (faux : elle l'était déjà)."""
         with self._verrou, self._connexion() as c:
-            c.execute("INSERT OR IGNORE INTO suggestions_ecartees (cle, quand) VALUES (?, ?)",
-                      (cle, datetime.now().astimezone().isoformat(timespec="seconds")))
+            return c.execute("INSERT OR IGNORE INTO suggestions_ecartees (cle, quand) VALUES (?, ?)",
+                             (cle, datetime.now().astimezone().isoformat(timespec="seconds"))).rowcount > 0
+
+    def rendre(self, cle: str) -> bool:
+        """0.11.0 : la suggestion écartée revient (Annuler du Journal). Vrai si elle était encore écartée."""
+        with self._verrou, self._connexion() as c:
+            return c.execute("DELETE FROM suggestions_ecartees WHERE cle = ?", (cle,)).rowcount > 0
 
     def ecartees(self) -> set[str]:
         with self._connexion() as c:

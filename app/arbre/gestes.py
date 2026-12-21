@@ -4,7 +4,7 @@ Règles (docs/tranche-2.md, verdicts de Vision après l'épreuve d'Ultron du 13/
 - chaque écriture relit son objet juste avant (ETag frais) ; un 412 au milieu d'un geste : ce qui est écrit est annulé,
   le geste est recalculé une fois ;
 - un geste qui échoue au milieu est défait aussitôt, en UN envoi à Gramps (tout ou rien) ;
-- un geste réussi va au journal avec toutes ses transactions ; Annuler les renvoie en un seul envoi, jamais forcé ;
+- un geste réussi va au registre des transactions (0.11.0 : et au Journal commun) avec toutes ses transactions ; Annuler les renvoie en un seul envoi, jamais forcé ;
 - une question (« dans quelle famille ? ») est posée AVANT toute écriture ;
 - après un geste, une famille à un seul membre est supprimée, une famille « Married » à un seul parent passe en
   « Unknown ».
@@ -18,7 +18,7 @@ from typing import Callable, ClassVar
 
 from ..bascule.gramps import ErreurGramps, ObjetChange, Perime
 from . import dates
-from .journal import ANNULE, FAIT, PARTIEL, PERIME, Journal
+from .transactions import ANNULE, PARTIEL, PERIME, Transactions
 from .modele import Arbre, sans_accents, texte_type
 
 FEMME, HOMME, INCONNU, AUTRE = 0, 1, 2, 3
@@ -128,10 +128,12 @@ class Execution:
 
 
 class Atelier:
-    def __init__(self, gramps, journal: Journal, lecture_seule: bool = False, immich=None):
+    def __init__(self, gramps, registre: Transactions, lecture_seule: bool = False, immich=None):
         self.g = gramps
         self.immich = immich            # 0.5.1 : lecture d'Immich (choix du visage dans une fusion), facultative
-        self.journal = journal
+        self.registre = registre        # 0.11.0 : les transactions de chaque geste (le Journal commun est tenu par main.py)
+        self.noter = None
+        self.decrire = None        # 0.11.0 : ligne → {le, phrase} (posé par main)               # 0.11.0 : noter(ident, libelle) -> n° de ligne du Journal commun, posé par main.py
         self.lecture_seule = lecture_seule
         self.verrou = threading.Lock()
 
@@ -143,9 +145,10 @@ class Atelier:
             self.g.annuler(ex.transactions, f"Racines : défaire « {libelle} » (échec)")
             ex.transactions = []
         except ErreurGramps as exc:
-            ident = self.journal.ajouter(libelle + " — écrit à moitié", personne, ex.transactions, PARTIEL)
-            raise Refus(f"Le geste a échoué et n'a pas pu être défait ({exc}). Il est au journal (n° {ident}) : "
-                        "Annuler depuis Réglages, ou corriger dans Gramps Web.") from exc
+            ident = self.registre.ajouter(libelle + " — écrit à moitié", personne, ex.transactions, PARTIEL)
+            self._noter(ident)
+            raise Refus(f"Le geste a échoué et n'a pas pu être défait ({exc}). Il est dans le Journal (Réglages) : "
+                        "Annuler depuis là, ou corriger dans Gramps Web.") from exc
 
     def jouer(self, libelle: str, personne: str, calcul: Callable[[Arbre, Execution], str | None]) -> dict:
         if self.lecture_seule:
@@ -170,17 +173,42 @@ class Atelier:
                 except Exception:                       # 0.5.3 (Ultron) : imprévu → ce qui est écrit est défait
                     self._defaire(ex, libelle, personne)
                     raise
-                ident = self.journal.ajouter(libelle, personne, ex.transactions) if ex.transactions else None
-                return {"geste": ident, "libelle": libelle, "poignee": montrer}
+                try:
+                    ident = self.registre.ajouter(libelle, personne, ex.transactions) if ex.transactions else None
+                except Exception as exc:                # noqa: BLE001 — 0.11.0 : un geste que le registre ne peut pas noter ne reste pas dans Gramps
+                    self._defaire(ex, libelle, personne)
+                    raise Refus("Racines n'a pas pu noter le geste dans son registre (le dossier de données refuse peut-être "
+                                f"l'écriture : {exc}). Rien n'a été gardé dans Gramps.") from exc
+                ligne = self._noter(ident)
+                return {"geste": ident, "ligne": ligne, "libelle": libelle, "poignee": montrer, **self._decrire(ligne)}
         raise AssertionError("inatteignable")
+
+    def _decrire(self, ligne: int | None) -> dict:
+        """0.11.0 : `le` et `phrase` de la ligne du Journal, que l'écran renvoie à l'annulation (le Journal refuse une ligne qui a changé)."""
+        if ligne is None or self.decrire is None:
+            return {}
+        try:
+            return dict(self.decrire(ligne) or {})
+        except Exception:               # noqa: BLE001
+            return {}
+
+    def _noter(self, ident: int | None) -> int | None:
+        """0.11.0 : la ligne du Journal commun de ce geste (une panne du Journal n'empêche jamais le geste, déjà écrit : il
+        sera repris au démarrage suivant)."""
+        if ident is None or self.noter is None:
+            return None
+        try:
+            return self.noter(ident)
+        except Exception:               # noqa: BLE001
+            return None
 
     def annuler(self, ident: int) -> dict:
         if self.lecture_seule:
             raise LectureSeule("Mode lecture seule : rien n'a été annulé dans Gramps.")
         with self.verrou:
-            geste = self.journal.lire(ident)
+            geste = self.registre.lire(ident)
             if not geste:
-                raise Refus("Ce geste n'est pas au journal.")
+                raise Refus("Ce geste n'est plus connu de Racines : rien à annuler.")
             if geste["etat"] == ANNULE:
                 raise Refus("Ce geste est déjà annulé.")
             if geste["etat"] == PERIME:
@@ -194,7 +222,11 @@ class Atelier:
                             "annule d'abord les gestes plus récents, ou corrige à la main.") from exc
             except ErreurGramps as exc:
                 raise Refus(f"{exc} Rien n'a été changé.") from exc
-            self.journal.marquer(ident, ANNULE)
+            try:
+                self.registre.marquer(ident, ANNULE)
+            except Exception as exc:        # noqa: BLE001 — 0.11.0 : Gramps a défait, le registre n'a pas pu le noter
+                raise Refus("Défait dans Gramps, mais pas noté dans le registre de Racines "
+                            f"({exc.__class__.__name__}) : ne recommence pas, il n'y a plus rien à défaire.") from exc
             return {"geste": ident, "libelle": geste["libelle"], "poignee": geste["personne"] or None}
 
     def _cites_ailleurs(self, geste: dict) -> None:
@@ -350,7 +382,7 @@ class Atelier:
 
     def _personne_du_geste(self, r: dict) -> None:
         """Le journal garde la poignée de la personne à rouvrir (création : connue après l'écriture)."""
-        self.journal.poser_personne(r["geste"], r["poignee"] or "")
+        self.registre.poser_personne(r["geste"], r["poignee"] or "")
 
     def modifier(self, h: str, d: dict) -> dict:
         return self.jouer(f"Modification de {self._nom(h)}", h,
@@ -1066,7 +1098,7 @@ class Atelier:
             ex.suppr("families", fb["handle"])
 
     def ecarter_doublon(self, cle: str) -> None:
-        self.journal.ecarter(cle)
+        self.registre.ecarter(cle)
 
     # ---------------------------------------------------------------- couple
     def couple(self, famille: str, d: dict) -> dict:

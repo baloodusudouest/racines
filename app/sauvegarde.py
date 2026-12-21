@@ -6,7 +6,8 @@
   comme les autres applis (choix de Julien).
 - Chaque copie est **relue** (le XML est décodé ici, sans Gramps) et comparée à l'arbre en ligne avec les mêmes faits
   que la bascule : personnes, genres, liens Immich, naissances, décès, couples, liens parent → enfant, fratries.
-  Le résultat est gardé dans sauvegardes/derniere.json et montré par l'écran « Bascule ».
+  Le résultat est gardé dans sauvegardes/derniere.json ; 0.11.0 : l'écran « Bascule » est retiré, la ligne d'état « Sauvegarde de
+  Gramps » de Réglages (GET /api/etat) le montre, et chaque sauvegarde de nuit laisse une ligne au Journal.
 - Restauration jouée (commande `restaurer`) : import du fichier dans un Gramps vide par `POST
   /api/importers/gramps/file`, puis la même comparaison. Elle demande le compte propriétaire de Gramps (rôle Owner),
   tapé dans la console et jamais gardé.
@@ -183,7 +184,7 @@ def sauvegarder(g: Gramps, data: Path, maintenant: datetime | None = None) -> di
     _ecrire(d / "derniere.json", resume)
     if not comparaison["equivalent"]:
         raise ErreurGramps(f"La sauvegarde {nom} ne redonne pas l'arbre en ligne : "
-                           f"{len(comparaison['ecarts'])} écart(s) (écran Bascule).")
+                           f"{len(comparaison['ecarts'])} écart(s) (voir l'état de Réglages).")
     return resume
 
 
@@ -291,9 +292,10 @@ def restaurer(proprietaire: Gramps, chemin: Path, pause: float = 2.0) -> dict:
 
 # ------------------------------------------------------------ boucle de nuit
 
-async def boucle(fabrique, data: Path, *, dormir=asyncio.sleep, tours: int | None = None) -> None:
+async def boucle(fabrique, data: Path, *, dormir=asyncio.sleep, tours: int | None = None, noter=None) -> None:
     """Chaque nuit à HEURE (Paris) : sauvegarder, sous la tâche régulière « sauvegarde-gramps » (24 h).
-    `fabrique()` rend le client Gramps (None : Gramps non configuré, rien à faire)."""
+    `fabrique()` rend le client Gramps (None : Gramps non configuré, rien à faire). 0.11.0 : `noter(phrase, detail)` écrit une ligne
+    « automatique » au Journal (réussite ou échec) ; une panne du Journal n'arrête jamais la boucle."""
     maison.TACHES.declarer(TACHE, 86400)
     fait = 0
     while tours is None or fait < tours:
@@ -304,7 +306,20 @@ async def boucle(fabrique, data: Path, *, dormir=asyncio.sleep, tours: int | Non
         if g is not None:
             try:
                 async with maison.TACHES.tour_async(TACHE):
-                    await asyncio.to_thread(sauvegarder, g, data)
+                    resume = await asyncio.to_thread(sauvegarder, g, data)
+                _noter(noter, f"Sauvegarde de Gramps faite et relue : {resume['gardes']} copie(s) gardée(s).",
+                       f"{resume['fichier']}, {round(resume['taille'] / 1024)} Ko")
             except Exception as exc:     # noqa: BLE001 — la boucle de nuit ne meurt pas d'une sauvegarde ratée
                 journal.warning("sauvegarde de Gramps ratée (%s)", maison.message_erreur(exc))
+                _noter(noter, "Sauvegarde de Gramps ratée : l'arbre n'a pas été copié (ou la copie ne redonne pas l'arbre).",
+                       maison.message_erreur(exc))
         fait += 1
+
+
+def _noter(noter, phrase: str, detail: str) -> None:
+    if noter is None:
+        return
+    try:
+        noter(phrase, detail)
+    except Exception as exc:         # noqa: BLE001 — une panne du Journal n'arrête jamais la sauvegarde
+        journal.warning("sauvegarde faite, mais non notée au Journal (%s)", maison.message_erreur(exc))

@@ -1,11 +1,15 @@
-"""socle : squelette commun des applis (FastAPI + interface Svelte compilée).
+"""Racines : saisie de l'arbre généalogique sur Gramps Web (FastAPI + interface Svelte compilée).
 
 Routes : /health (publique), /api/session, /api/connexion, /api/deconnexion,
-/api/bascule (essai et rapport de la bascule Treemich → Gramps),
-/api/personnes (0.9.0 : /api/personnes/{h}/fiche, tout d'un coup), /api/familles, /api/dates, /api/lieux, /api/journal (tranche 2 : fiche, liens, ajout, Annuler), /api/reglages et /api/restaurer (0.6.0),
+/api/personnes (0.9.0 : /api/personnes/{h}/fiche, tout d'un coup), /api/familles, /api/dates, /api/lieux, /api/arbre,
+/api/a-traiter, /api/carnet/*, /api/immich/*, /api/reglages et /api/restaurer (0.6.0),
 /externe/sauvegarde (jeton commun, pour l'Anneau), /api/maison/services et
 /api/maison/services/{id}/verifier (0.10.0, contrat 3 : session ou ANNEAU_CLE, voir maison.monter_services),
-puis l'interface.
+/api/maison/a-traiter (contrat 4),
+0.11.0 (charte 0.17.0, socle 0.17.8) : /api/etat, /api/changelog, /api/journal… (Journal commun : le seul historique ; ses lignes
+« geste » ont pour moteur d'annulation le registre des transactions, `arbre/transactions.py`),
+puis l'interface. L'écran Bascule et la fiche Treemich sont retirés en 0.11.0 (Treemich sort de la stack) ; la commande
+`python -m app.bascule` en console reste.
 """
 from __future__ import annotations
 
@@ -14,21 +18,22 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import time
-from collections import Counter
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import __version__, maison, sauvegarde
+from . import __version__, journal as historique, maison, sauvegarde
 from .arbre import dates as dates_arbre
+from .arbre import gestes_au_journal as gj
 from .arbre.gestes import Atelier, Choix, Refus
 from .arbre.gestes import LectureSeule as GesteEnLecture
-from .arbre.journal import Journal
 from .arbre.modele import Arbre, sans_accents
+from .arbre.transactions import Transactions
 from .bascule.gramps import ErreurGramps
 from .auth import COMMUN, DUREE, Sessions, en_https
 from .config import APPLI, Config, charger
@@ -39,19 +44,27 @@ journal = logging.getLogger("racines")
 
 # ---------------------------------------------------------------- réglages d'usage (0.6.0, contrat 2)
 # Ce que l'utilisateur règle dans l'appli : jamais dans la stack. Le type de la valeur par défaut fixe le type.
+# 0.11.0 : « message_accueil » est retiré : il ne s'affichait que sur l'écran Bascule, retiré lui aussi (une ancienne sauvegarde qui
+# le porte est lue sans lui : les clés inconnues sont ignorées). Aucune clé n'est renommée.
 REGLAGES_DEFAUTS = {
-    "message_accueil": "",       # texte affiché en tête de l'écran Bascule
     "personne_depart": "",       # 0.6.0 : poignée Gramps de la personne au centre de l'arbre à l'ouverture
     # 0.8.0 : groupes de carnet montrés dans « Contacts carnet hors de l'arbre » (choix de Julien : aucun au départ,
-    # « Sans groupe » coché ; un groupe coché suffit ; les proches toujours)
+    # « Sans groupe » coché ; un groupe coché suffit ; les proches toujours). 0.11.0 : réglage du lien avec carnet, donc
+    # sur la fiche « carnet » de Connexion (la clé ne change pas).
     "groupes_carnet": ["(sans groupe)"],
 }
 # Anciennes variables de la stack, lues UNE fois (premier démarrage) pour reprendre la valeur, puis plus jamais.
-REGLAGES_VARIABLES = {"message_accueil": "RACINES_MESSAGE_ACCUEIL"}
+REGLAGES_VARIABLES: dict = {}
+# Aucun réglage secret (charte § 3.9) : la liste est explicite, même vide ; le test test_secrets_jamais_dans_l_api le vérifie.
+REGLAGES_SECRETS: tuple[str, ...] = ()
+# Libellés de l'écran et du Journal : une seule table, rendue par GET /api/reglages (« noms »)
+REGLAGES_LIBELLES = {"personne_depart": "Personne au centre de l'arbre", "groupes_carnet": "Groupes de carnet dans « À traiter »"}
 # Clés à ne jamais sortir de l'appli, en plus de ce que maison.est_secret() écarte déjà (un nom de secret).
 # Liste explicite même vide : une appli y met un réglage qui contient un chemin personnel, un nom de proche…
-EXCLUS_SAUVEGARDE: tuple[str, ...] = ()
+EXCLUS_SAUVEGARDE: tuple[str, ...] = tuple(k for k in REGLAGES_SECRETS if not maison.est_secret(k))
 JOUR = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+CHANGELOG = Path(__file__).resolve().parent.parent / "CHANGELOG.md"    # dans l'image : /app/CHANGELOG.md (Dockerfile)
 
 
 def _fichier_generation(cfg: Config) -> Path:
@@ -65,14 +78,76 @@ def _lire_generation(cfg: Config) -> int:
         return 0
 
 
-def _inscriptible(dossier: Path) -> bool:
+# ---------------------------------------------------------------- le dossier de données accepte-t-il l'écriture ? (0.11.0)
+
+def _essai_ecriture(dossier: Path) -> str:
+    """Écrit un fichier d'essai puis l'efface. « ok » ; « ecriture » : l'écriture est refusée (volume plein, en lecture
+    seule, parti) ; « effacement » : l'écriture passe mais le fichier d'essai ne s'efface pas (le dossier reste utilisable)."""
     essai = dossier / ".essai-ecriture"
     try:
         essai.write_text("ok")
-        essai.unlink()
-        return True
     except OSError:
+        return "ecriture"
+    try:
+        essai.unlink()
+    except OSError:
+        return "effacement"
+    return "ok"
+
+
+def _inscriptible(dossier: Path) -> bool:
+    resultat = _essai_ecriture(dossier)
+    if resultat == "effacement":
+        journal.warning("le dossier de données accepte l'écriture mais pas l'effacement du fichier d'essai")
+    return resultat != "ecriture"
+
+
+TACHE_DONNEES = "ecriture-du-dossier"
+PERIODE_DONNEES_S = 3600
+ID_TUILE_DONNEES = "donnees"
+
+
+def verifier_donnees() -> bool:
+    """Essaie d'écrire dans le dossier de données (fichier d'essai créé puis retiré) et garde le résultat dans ETAT.
+    Au démarrage, puis toutes les heures (tâche « ecriture-du-dossier »). Un refus devient une tuile « À traiter » (jamais
+    acceptable), ET le tour échoue (OSError) : la tâche passe en erreur dans /health. Un fichier d'essai qui ne s'efface pas
+    n'est pas un refus d'écriture (avertissement seulement)."""
+    cfg = ETAT.get("cfg")
+    if cfg is None:
         return False
+    avant = ETAT.get("donnees_ecriture")
+    ok = _inscriptible(cfg.data)
+    ETAT["donnees_ecriture"] = ok
+    if avant is not ok:
+        A_TRAITER.oublier()                  # l'« À traiter » se recalcule à la prochaine lecture
+    if not ok:
+        journal.warning("le dossier de données refuse l'écriture")
+        raise OSError("le dossier de données refuse l'écriture")
+    return ok
+
+
+async def surveiller_donnees(dormir=asyncio.sleep, tours: int | None = None) -> None:
+    """Boucle d'une heure (tâche régulière du registre TACHES) ; `dormir` et `tours` servent aux tests."""
+    fait = 0
+    while tours is None or fait < tours:
+        await dormir(PERIODE_DONNEES_S)
+        try:
+            async with maison.TACHES.tour_async(TACHE_DONNEES):
+                await asyncio.to_thread(verifier_donnees)
+        except Exception as exc:                                  # noqa: BLE001 — la boucle ne meurt pas
+            journal.warning("essai d'écriture du dossier de données raté (%s)", maison.message_erreur(exc))
+        fait += 1
+
+
+async def _rattraper_en_fond(registre, j) -> int:
+    """La reprise des gestes de l'ancien historique au Journal, hors du démarrage : dans un fil, l'appli répond pendant ce temps."""
+    try:
+        return await asyncio.to_thread(gj.rattraper, registre, j)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:                                       # noqa: BLE001
+        journal.warning("reprise de l'ancien historique ratée (%s)", maison.message_erreur(exc))
+        return 0
 
 
 @asynccontextmanager
@@ -80,24 +155,79 @@ async def cycle(app: FastAPI):
     cfg = ETAT.get("cfg") or charger()
     cfg.data.mkdir(parents=True, exist_ok=True)
     ETAT.update(cfg=cfg, sessions=Sessions(APPLI, cfg.password, _lire_generation(cfg)),
-                demarrage=datetime.now().astimezone(), debut=time.monotonic(),
-                total=0, minutes=Counter())
-    reglages = maison.Reglages(cfg.data / "reglages.json", REGLAGES_DEFAUTS, REGLAGES_VARIABLES)
-    for k in reglages.repris:      # le nom seulement : la valeur peut être personnelle
-        journal.warning("réglage « %s » repris de la variable %s (dernière lecture de cette variable)",
-                        k, REGLAGES_VARIABLES[k])
+                demarrage=datetime.now().astimezone(), debut=time.monotonic())
+    reglages = maison.Reglages(cfg.data / "reglages.json", REGLAGES_DEFAUTS, REGLAGES_VARIABLES, REGLAGES_SECRETS)
     ETAT["reglages"] = reglages
     ETAT.setdefault("lire_anneau", None)     # les tests y mettent un faux Anneau (argument lire= de maison)
+    # 0.11.0 : le Journal commun (journal.db) s'ouvre AVANT tout ce qui y écrit. Base illisible : l'appli démarre quand même
+    # (journal absent, routes en 503, aucun geste refusé). Le registre des transactions (journal.sqlite) est le moteur d'Annuler.
+    ETAT["journal"] = app.state.journal = None
+    ETAT["registre"] = None
+    try:
+        ETAT["registre"] = Transactions(cfg.data / "journal.sqlite")
+    except (OSError, sqlite3.Error) as exc:
+        journal.warning("registre des transactions indisponible (%s)", maison.message_erreur(exc))
+    reprise = None
+    try:
+        j = historique.Journal(cfg.data / "journal.db")
+        j.annuleur("reglage", _defaire_reglage)
+        j.annuleur(gj.QUOI, _defaire_geste)
+        j.annuleur(gj.QUOI_ECARTEE, lambda avant, apres: gj.defaire_ecartee(_registre(), avant, apres))
+        j.annuleur("liaison", _defaire_liaison_carnet)
+        ETAT["journal"] = app.state.journal = j
+        for k in reglages.repris:      # le nom seulement : la valeur peut être personnelle
+            _noter("reglage-repris", f"Réglage « {REGLAGES_LIBELLES.get(k, 'autre')} » repris de l'ancienne variable de la stack "
+                   "(premier démarrage).", "automatique", detail=f"Variable lue une seule fois : {REGLAGES_VARIABLES[k]}")
+        if ETAT["registre"] is not None:
+            if cfg.synchrone:
+                gj.rattraper(ETAT["registre"], j)             # tests : tout est repris avant la première requête
+            else:
+                reprise = asyncio.create_task(_rattraper_en_fond(ETAT["registre"], j))     # le démarrage n'attend pas
+    except (OSError, sqlite3.Error) as exc:
+        journal.warning("journal indisponible (%s)", maison.message_erreur(exc))
+    # 0.11.0 : le dossier de données s'essaie d'abord (au démarrage puis toutes les heures) ; un refus fait échouer le tour de
+    # la tâche, jamais le démarrage
+    maison.TACHES.declarer(TACHE_DONNEES, PERIODE_DONNEES_S)
+    try:
+        with maison.TACHES.tour(TACHE_DONNEES):
+            verifier_donnees()
+    except OSError:
+        pass                                  # déjà dit : ETAT["donnees_ecriture"] vaut False, la tâche est en erreur
+    taches = [asyncio.create_task(surveiller_donnees())]
+    if reprise:
+        taches.append(reprise)
+    if ETAT["journal"] is not None:
+        taches.append(asyncio.create_task(ETAT["journal"].planifier_purge()))
     # 0.2.0 : sauvegarde de Gramps chaque nuit (02:30), si le compte de Racines est configuré
-    nuit = asyncio.create_task(sauvegarde.boucle(_gramps_ou_rien, cfg.data))
+    taches.append(asyncio.create_task(sauvegarde.boucle(_gramps_ou_rien, cfg.data, noter=_noter_sauvegarde)))
     yield
-    nuit.cancel()
+    for t in taches:
+        t.cancel()
+    await asyncio.gather(*taches, return_exceptions=True)
 
 
 app = FastAPI(title=APPLI, version=__version__, lifespan=cycle, docs_url=None, redoc_url=None)
 
 
 # ================================================================ sécurité
+
+_ANNULER_JOURNAL = re.compile(r"^/api/journal/\d+/annuler$")
+
+
+@app.middleware("http")
+async def _ancien_annuler(request: Request, appel):
+    """0.11.0 : en 0.10, `POST /api/journal/<n>/annuler` voulait dire « annuler le GESTE n » ; c'est maintenant « la LIGNE n du Journal ».
+    Un écran resté ouvert d'avant la mise à jour enverrait le numéro d'un geste : il tomberait sur une autre ligne. Le nouvel écran envoie
+    toujours `{le, phrase}` (la date et la phrase de la ligne) : sans ces deux textes, l'appel est refusé, rien n'est annulé."""
+    if request.method == "POST" and _ANNULER_JOURNAL.match(request.url.path):
+        try:
+            corps = json.loads((await request.body()) or b"null")
+        except ValueError:
+            corps = None
+        if not (isinstance(corps, dict) and isinstance(corps.get("le"), str) and isinstance(corps.get("phrase"), str)):
+            return JSONResponse({"detail": "Recharge la page : Racines a été mis à jour."}, status_code=409)
+    return await appel(request)
+
 
 @app.middleware("http")
 async def garde(request: Request, appel):
@@ -106,13 +236,32 @@ async def garde(request: Request, appel):
     if chemin.startswith("/api/"):
         if chemin not in PUBLIQUES and not ETAT["sessions"].connecte(request.cookies):
             return JSONResponse({"detail": "Connexion nécessaire."}, status_code=401)
-        # Compteur réel affiché dans la synthèse
-        ETAT["total"] += 1
-        ETAT["minutes"][datetime.now().strftime("%H:%M")] += 1
+        # 0.11.0 : toute écriture venue d'un autre site est refusée, quelle que soit la route
+        if request.method not in ("GET", "HEAD", "OPTIONS") and chemin != "/api/connexion":
+            try:
+                _origine_permise(request)
+            except HTTPException as exc:
+                return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
     reponse = await appel(request)
     if chemin.startswith(("/api/", "/externe/")) and not chemin.startswith("/api/immich/vignette/"):
         reponse.headers["Cache-Control"] = "no-store"         # 0.5.3 : la vignette Immich garde son cache privé
     return reponse
+
+
+def _origine_permise(request: Request) -> None:
+    """Origin / Sec-Fetch-Site ne doivent pas montrer un autre site (le middleware l'applique à toute écriture sous /api/)."""
+    # Sec-Fetch-Site est posé par le navigateur lui-même : fiable même derrière Tailscale Serve ou un relais qui
+    # réécrit Host. Sans lui (vieux navigateur, programme), on compare Origin et Host.
+    site = request.headers.get("sec-fetch-site")
+    if site:
+        if site not in ("same-origin", "none"):
+            raise HTTPException(403, "Demande venue d'un autre site : refusée.")
+        return
+    origine = request.headers.get("origin")
+    if origine:
+        hote = origine.split("://", 1)[-1].split("/", 1)[0]
+        if hote != request.headers.get("host"):
+            raise HTTPException(403, "Demande venue d'un autre site : refusée.")
 
 
 class LectureSeule(Exception):
@@ -121,14 +270,143 @@ class LectureSeule(Exception):
 
 def exiger_ecriture(quoi: str = "") -> None:
     """À appeler en tête de toute route, et de toute fonction, qui écrit chez un service extérieur
-    (iCloud, Immich, fichiers d'une photothèque…). Le refus arrive avant toute trace dans un journal."""
+    (Gramps Web, carnet…). Le refus arrive avant toute trace dans le Journal."""
     if ETAT["cfg"].lecture_seule:
         raise LectureSeule(f"Mode lecture seule : rien n'est écrit{' dans ' + quoi if quoi else ''}.")
+    # 0.11.0 : un dossier de données qui refuse l'écriture ne garderait aucune trace du geste (ni registre, ni Journal) : rien ne part
+    if ETAT.get("donnees_ecriture") is False:
+        raise LectureSeule("Le dossier de données refuse l'écriture : Racines ne pourrait pas noter le geste, donc rien n'est "
+                           "écrit. Vois « À traiter » (Dossier de données).")
+
+
+# ================================================================ Journal commun (0.11.0, charte § 11)
+# Un seul historique, `journal.db`, routes du socle (GET /api/journal, POST /api/journal/{id}/annuler…). Une ligne par chose
+# faite, en phrase du quotidien. Origine : « ecran » (un geste de l'écran), « automatique » (la sauvegarde de nuit, la reprise des
+# réglages). Racines n'a aucune porte « externe » qui écrive. Jamais de secret ni de valeur personnelle dans `avant` / `apres`
+# (seulement de quoi défaire : numéro de geste et empreinte, clé d'une suggestion, uid et identifiant d'un contact).
+
+def _noter(quoi: str, phrase: str, origine: str = "ecran", service: str | None = None, avant: dict | None = None,
+           apres: dict | None = None, annulable: bool = False, detail: str | None = None):
+    """Écrit au Journal commun ; rend le numéro de la ligne (None si le Journal est absent ou en panne : une panne du Journal
+    n'empêche jamais le geste, il est déjà fait)."""
+    j = ETAT.get("journal")
+    if j is None:
+        return None
+    try:
+        return j.ecrire(quoi, phrase, origine, service, avant=avant, apres=apres, annulable=annulable, detail=detail)
+    except Exception as exc:                                       # noqa: BLE001
+        journal.warning("geste fait, mais non noté au Journal (%s)", maison.message_erreur(exc))
+        return None
+
+
+def _noter_sauvegarde(phrase: str, detail: str) -> None:
+    _noter("sauvegarde", phrase, "automatique", "gramps", detail=detail)
+
+
+def _libelle_reglage(cle: str) -> str:
+    return REGLAGES_LIBELLES.get(cle, "Un réglage")
+
+
+def _noter_reglages(avant: dict, apres: dict, debut: str = "Réglage modifié") -> None:
+    """Écrit au Journal ce qui a changé : une ligne annulable pour les réglages ordinaires, une ligne qui ne garde AUCUNE
+    valeur (et n'est pas annulable) pour les secrets (il n'y en a pas ici, mais la règle est commune)."""
+    changes = [k for k in apres if apres[k] != avant.get(k)]
+    ordinaires = [k for k in changes if k not in REGLAGES_SECRETS]
+    secrets = [k for k in changes if k in REGLAGES_SECRETS]
+    if ordinaires:
+        noms = ", ".join(_libelle_reglage(k) for k in ordinaires)
+        _noter("reglage", f"{debut} : {noms}", "ecran", avant={k: avant.get(k) for k in ordinaires},
+               apres={k: apres[k] for k in ordinaires}, annulable=True)
+    if secrets:
+        noms = ", ".join(_libelle_reglage(k) for k in secrets)
+        _noter("reglage-secret", f"{debut} : {noms}", "ecran")
+
+
+def _defaire_reglage(avant, apres) -> None:
+    """Annuleur du Journal : remet l'ancienne valeur seulement si la valeur actuelle est encore celle d'après (vérifié et
+    écrit sous le même verrou). Permis en lecture seule : les réglages sont internes à l'appli (charte § 8)."""
+    try:
+        ETAT["reglages"].changer_si(apres or {}, avant or {})
+    except maison.ValeurChangee as exc:
+        raise historique.PlusAnnulable("Ce réglage a changé depuis : rien n'a été remis.") from exc
+
+
+def _decrire_ligne(ligne) -> dict:
+    """`le` et `phrase` d'une ligne du Journal : l'écran les renvoie à l'annulation (R1 : une ligne qui a changé n'est pas défaite)."""
+    j = ETAT.get("journal")
+    r = j.ligne(ligne) if j is not None and ligne else None
+    return {"le": r["le"], "phrase": r["phrase"]} if r else {}
+
+
+def _registre() -> Transactions:
+    """Le registre des transactions (journal.sqlite), ouvert au démarrage ou, à défaut, au premier besoin."""
+    if ETAT.get("registre") is None:
+        ETAT["registre"] = Transactions(ETAT["cfg"].data / "journal.sqlite")
+    return ETAT["registre"]
+
+
+def _defaire_geste(avant, _apres) -> None:
+    """Annuleur du Journal pour « geste » : défait le geste dans Gramps (Atelier.annuler : relit Gramps, renvoie à Gramps les
+    transactions du geste en UN envoi, refusé en entier si un objet du geste a changé depuis), SEULEMENT si la ligne est encore celle
+    du geste du registre (numéro ET empreinte). Un refus devient une phrase (PlusAnnulable) ; rien n'est alors touché."""
+    numero = (avant or {}).get("geste")
+    marque = (avant or {}).get("empreinte")
+    if not isinstance(numero, int):
+        raise historique.PlusAnnulable("Cette ligne ne peut plus être annulée.")
+    g = gj.geste_leger(_registre(), numero)
+    if g is None:
+        raise historique.PlusAnnulable("Ce geste n'est plus connu de Racines : rien n'a été défait.")
+    if marque != gj.empreinte(g):
+        raise historique.PlusAnnulable("Cette ligne n'est plus celle d'un geste de Racines (l'historique a été restauré "
+                                       "depuis) : rien n'est défait.")
+    exiger_ecriture("Gramps")
+    try:
+        _atelier().annuler(numero)
+    except (Refus, GesteEnLecture) as exc:
+        raise historique.PlusAnnulable(str(exc)) from exc
+    suite = _registre().suite(numero).get("carnet")
+    if suite:                                  # 0.7.0 : la liaison posée dans carnet par « Ajouter à l'arbre » est retirée avec la fiche
+        try:
+            r = _carnet().retirer(suite["uid"], suite["ident"])
+            if isinstance(r, dict) and r.get("retire") is False:
+                _noter("liaison-restee", "Fiche retirée, mais carnet n'avait plus ce lien : rien retiré de son côté.", "ecran", "carnet")
+        except Exception as exc:               # noqa: BLE001 — la fiche est retirée : le reste se dit sur une ligne à part
+            _noter("liaison-restee", "Fiche retirée, mais carnet garde le lien d'un contact vers elle.", "ecran", "carnet",
+                   detail=maison.message_erreur(exc))
+        _oublier_lus()
+
+
+def _defaire_liaison_carnet(avant, apres) -> None:
+    """Annuleur de « Relier à une fiche… » (un contact de carnet relié à une fiche) : carnet est relu, et le lien n'est retiré que
+    s'il est encore celui de la ligne."""
+    uid, ident = (avant or {}).get("uid"), (avant or {}).get("ident")
+    ident_avant = (avant or {}).get("ident_avant") or ""
+    if not uid or not ident:
+        raise historique.PlusAnnulable("Cette ligne ne peut plus être annulée.")
+    exiger_ecriture("carnet")
+    try:
+        c = next((x for x in _carnet().contacts() if x.get("uid") == uid), None)
+    except Exception as exc:                                       # noqa: BLE001
+        raise historique.PlusAnnulable(f"carnet ne répond pas : rien n'a été retiré ({maison.message_erreur(exc)}).") from exc
+    if c is None or c.get("arbre") != ident:
+        raise historique.PlusAnnulable("Ce contact n'est plus relié à cette fiche : rien n'a été retiré.")
+    r = _carnet().retirer(uid, ident)
+    if isinstance(r, dict) and r.get("retire") is False:
+        _oublier_lus()
+        raise historique.PlusAnnulable("carnet n'avait plus ce lien : rien retiré.")
+    if ident_avant:                                  # le contact était relié à une autre fiche : ce lien-là revient
+        try:
+            _carnet().lier(uid, ident_avant)
+        except Exception as exc:                     # noqa: BLE001
+            _oublier_lus()
+            raise historique.PlusAnnulable("Lien retiré, mais carnet n'a pas pu remettre le précédent "
+                                           f"({maison.message_erreur(exc)}).") from exc
+    _oublier_lus()
 
 
 # ================================================================ fiches « Connexion » (0.10.0, contrat 3)
 # Une fiche par service extérieur : ce que l'appli y lit, ce qu'elle y écrit, la variable qui le relie, et un essai
-# LÉGER (rien d'écrit, rien de payant, rien de réveillé). Le dossier de données n'est pas un service : il est dans
+# LÉGER (rien d'écrit, rien de payant, rien de réveillé). Le dossier de données n'est pas un service : sa ligne d'état est dans
 # Réglages. Le socle n'a qu'un service : l'Anneau (annuaire et sauvegardes, pour « Restaurer »).
 SERVICES = maison.Services(APPLI)
 SERVICES.ajouter(
@@ -138,29 +416,29 @@ SERVICES.ajouter(
     regle=lambda: bool(maison.jeton_a_envoyer()), reglage="MAISON_JETON",
     essai=lambda: maison.essai_http(maison.adresse_anneau()),
 )
-def _essai_bascule(quoi: str):
-    from .bascule import __main__ as bascule
+
+
+def _essai_gramps():
     from .bascule import essais
-    return essais.essai_treemich(bascule.treemich()) if quoi == "treemich" else essais.essai_gramps(bascule.gramps())
+    return essais.essai_gramps(_gramps())
 
 
-SERVICES.ajouter(
-    "treemich", "Treemich", genre="exterieur", cible=None,
-    lit="Tout l'arbre (personnes, liens, dates), pendant la bascule seulement.",
-    ecrit="Rien, jamais.",
-    regle=lambda: bool(os.environ.get("RACINES_TREEMICH_EMAIL") and os.environ.get("RACINES_TREEMICH_PASSWORD")),
-    reglage="RACINES_TREEMICH_EMAIL, RACINES_TREEMICH_PASSWORD",
-    essai=lambda: _essai_bascule("treemich"),   # 0.1.1 : avec le compte (un GET sans compte répondait 401)
-)
+def _derniere_ecriture_gramps():
+    """Le moment du dernier geste écrit dans Gramps (registre des transactions), pour la fiche."""
+    registre = ETAT.get("registre")
+    return registre.dernier() if registre is not None else None
+
+
 SERVICES.ajouter(
     "gramps", "Gramps Web", genre="exterieur", cible=None,
     lit="Tout l'arbre (personnes, familles, événements, lieux), à chaque écran ; la sauvegarde de nuit.",
-    ecrit="Chaque geste de Racines (ajouter, modifier, relier, retirer, supprimer, Annuler), au journal dans "
-          "Réglages ; l'arbre entier une seule fois à la bascule.",
+    ecrit="Chaque geste de Racines (ajouter, modifier, relier, retirer, supprimer, Annuler), noté au Journal de Réglages.",
     regle=lambda: bool(os.environ.get("RACINES_GRAMPS_PASSWORD")),
     reglage="RACINES_GRAMPS_URL, RACINES_GRAMPS_UTILISATEUR, RACINES_GRAMPS_PASSWORD",
-    essai=lambda: _essai_bascule("gramps"),
+    essai=_essai_gramps, derniere_ecriture=_derniere_ecriture_gramps,
 )
+
+
 def _essai_carnet():
     return _carnet().essai()
 
@@ -171,6 +449,7 @@ SERVICES.ajouter(
     ecrit="La liaison d'un contact à une fiche de l'arbre ; une date tranchée (iCloud, par carnet).",
     regle=lambda: bool(os.environ.get("RACINES_CARNET_JETON")), reglage="RACINES_CARNET_URL, RACINES_CARNET_JETON",
     essai=_essai_carnet,
+    reglages_lien=[("groupes_carnet", REGLAGES_LIBELLES["groupes_carnet"])],
 )
 
 
@@ -191,10 +470,26 @@ SERVICES.ajouter(
 )
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier (la garde ne voit pas ces deux routes).
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
+
+
+@app.middleware("http")
+async def _meme_origine_des_fiches(request: Request, appel):
+    """0.11.0 : « Vérifier » d'une fiche (POST /api/maison/services/{id}/verifier) est une écriture comme les autres : le contrôle
+    de même origine de la garde passe AVANT la route du socle (ajouté après `monter_services`, donc plus extérieur). L'Anneau
+    appelle depuis son serveur : aucun en-tête de navigateur, donc rien à refuser."""
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith(maison.CHEMIN_SERVICES + "/"):
+        try:
+            _origine_permise(request)
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+    return await appel(request)
+
+
 # 0.8.0 (contrat 4) : nombres « À traiter » lus par l'Anneau ; le MÊME calcul que l'écran (_calcul_a_traiter)
 TUILES_A_TRAITER = (("noms", "Noms à séparer"), ("liens", "Liens suggérés"), ("doublons", "Doublons probables"),
                     ("incoherences", "Incohérences"), ("desaccords", "Dates différentes de carnet"),
-                    ("visages", "Visages hors de l'arbre"), ("contacts", "Contacts hors de l'arbre"))
+                    ("visages", "Visages hors de l'arbre"), ("contacts", "Contacts hors de l'arbre"),
+                    (ID_TUILE_DONNEES, "Dossier de données"))
 
 
 def _tuiles_a_traiter() -> list[dict]:
@@ -266,20 +561,7 @@ def deconnexion():
     return r
 
 
-# ================================================================ exemple d'écriture gardée
-
-@app.post("/api/essai-ecriture")
-def essai_ecriture():
-    """Modèle d'une route qui écrit : la garde d'abord, l'écriture ensuite. Ici, un simple fichier
-    témoin dans /data (une vraie appli écrirait chez un service extérieur)."""
-    exiger_ecriture("le dossier de données")
-    (ETAT["cfg"].data / "temoin.txt").write_text(datetime.now().isoformat(timespec="seconds"))
-    return {"ok": True}
-
-
-# ================================================================ bascule (0.1.0)
-# L'écran « Bascule » montre le dernier essai et le dernier rapport écrits par la commande `python -m app.bascule`
-# (dossier <données>/bascule). La bascule elle-même se lance dans le conteneur, pas depuis l'écran.
+# ================================================================ Gramps (le moteur de la sauvegarde de nuit)
 
 def _gramps_ou_rien():
     if not os.environ.get("RACINES_GRAMPS_PASSWORD"):
@@ -288,28 +570,22 @@ def _gramps_ou_rien():
     return commande.gramps()
 
 
-def _lire_bascule(nom: str) -> dict | None:
-    chemin = ETAT["cfg"].data / "bascule" / nom
-    try:
-        return json.loads(chemin.read_text())
-    except (OSError, ValueError):
-        return None
+# ================================================================ état du dossier de données et de l'écriture (0.11.0)
 
-
-@app.get("/api/bascule")
-def bascule():
+@app.get("/api/etat")
+def etat():
+    """Les lignes d'état de Réglages : le dossier de données accepte-t-il l'écriture ? l'appli est-elle en lecture seule ?
+    la sauvegarde de nuit de Gramps (dernière faite et relue). Aucun nom de variable, aucun chemin."""
     cfg: Config = ETAT["cfg"]
-    d = cfg.data / "bascule"
-    instantanes = sorted(p.name for p in d.glob("treemich-*.json")) if d.is_dir() else []
-    return {
-        "version": __version__,
-        "message_accueil": ETAT["reglages"].tout().get("message_accueil", ""),
-        "instantanes": instantanes,
-        "essai": _lire_bascule("essai.json"),
-        "rapport": _lire_bascule("rapport.json"),
-        "sauvegarde": sauvegarde.derniere(cfg.data),
-        "donnees_inscriptibles": _inscriptible(cfg.data),
-    }
+    return {"donnees_ecriture": bool(ETAT.get("donnees_ecriture")), "lecture_seule": cfg.lecture_seule,
+            "origine_lecture_seule": cfg.origine_lecture_seule, "sauvegarde": sauvegarde.derniere(cfg.data)}
+
+
+@app.get("/api/changelog")
+def changelog():
+    """Les 10 dernières versions (Markdown brut, jamais d'HTML) : {"version", "versions": [{version, date, titre, texte}]}."""
+    cfg: Config = ETAT["cfg"]
+    return {"version": __version__, "versions": maison.lire_changelog(cfg.changelog or CHANGELOG, 10)}
 
 
 # ================================================================ arbre (0.3.0, tranche 2)
@@ -342,8 +618,11 @@ def _immich_ou_rien():
 def _atelier() -> Atelier:
     if "atelier" not in ETAT:
         cfg: Config = ETAT["cfg"]
-        ETAT["atelier"] = Atelier(_gramps(), Journal(cfg.data / "journal.sqlite"), lecture_seule=cfg.lecture_seule,
-                                  immich=_immich_ou_rien())
+        atelier = Atelier(_gramps(), _registre(), lecture_seule=cfg.lecture_seule, immich=_immich_ou_rien())
+        # 0.11.0 : chaque geste qui écrit dans Gramps laisse une ligne au Journal commun (même transaction que sa clé de reprise)
+        atelier.noter = lambda ident: gj.noter(ETAT.get("journal"), atelier.registre, ident)
+        atelier.decrire = _decrire_ligne
+        ETAT["atelier"] = atelier
     return ETAT["atelier"]
 
 
@@ -401,7 +680,7 @@ def fiche(h: str):
 def _completer(arbre: Arbre, h: str) -> dict:
     f = arbre.fiche(h)
     f["lien_gramps"] = _lien_gramps(f["gramps_id"])
-    ecartees = _atelier().journal.ecartees()
+    ecartees = _registre().ecartees()
     f["suggestions"] = [s for s in f["suggestions"] if s["cle"] not in ecartees]
     f["doublons"] = [d for d in f["doublons"] if d["cle"] not in ecartees]
     f["choix_ajout"] = _atelier().options_ajout(arbre, h)     # 0.9.0 : « avec qui ? » de la fiche en brouillon
@@ -472,8 +751,9 @@ def accepter_suggestion(corps: dict = Body(...)):
 @app.post("/api/suggestions/ecarter")
 def ecarter_suggestion(corps: dict = Body(...)):
     """« Non » : la suggestion ne revient plus (gardée dans le dossier de données, pas dans Gramps)."""
-    _atelier().journal.ecarter(str(corps.get("cle", "")))
-    return {"ok": True}
+    cle = str(corps.get("cle", ""))
+    ligne = gj.noter_ecartee(ETAT.get("journal"), cle) if _registre().ecarter(cle) else None
+    return {"ok": True, "ligne": ligne, **_decrire_ligne(ligne)}
 
 
 @app.get("/api/a-traiter")
@@ -485,7 +765,7 @@ def a_traiter():
 
 def _calcul_a_traiter() -> dict:
     arbre = _arbre()
-    ecartees = _atelier().journal.ecartees()
+    ecartees = _registre().ecartees()
     noms = [x for x in arbre.noms_a_separer() if x["cle"] not in ecartees]
     liens = [s for s in arbre.suggestions() if s["cle"] not in ecartees]
     doublons = [d for d in arbre.doublons() if d["cle"] not in ecartees]       # 0.5.0
@@ -497,7 +777,7 @@ def _calcul_a_traiter() -> dict:
     caches: set[str] = set()
     try:
         lus = _lu("carnet", lambda: _carnet().contacts())
-        groupes = set(ETAT["reglages"].tout().get("groupes_carnet") or [])     # 0.8.0
+        groupes = set(ETAT["reglages"].publics().get("groupes_carnet") or [])     # 0.8.0
         contacts = [x for x in controles.contacts_hors_arbre(arbre, lus, groupes) if x["cle"] not in ecartees]
         caches = controles.visages_caches(lus, groupes)
         desaccords = [x for x in controles.desaccords(arbre, lus) if x["cle"] not in ecartees]
@@ -515,9 +795,13 @@ def _calcul_a_traiter() -> dict:
         except Exception as exc:                 # noqa: BLE001
             erreurs["visages"] = str(exc) or exc.__class__.__name__
     # le nombre (badge) ne compte que ce qui est à corriger dans l'arbre ; visages et contacts sont des pistes
-    total = len(noms) + len(liens) + len(doublons) + len(incoherences) + len(desaccords)
+    # 0.11.0 : le dossier de données qui refuse l'écriture est une alerte (jamais acceptable), comptée comme le reste
+    donnees = [] if ETAT.get("donnees_ecriture", True) else [{"cle": "donnees", "texte": "Le dossier de données refuse "
+               "l'écriture : les gestes de Racines ne laisseraient plus de trace. Libère de la place ou rends le dossier à "
+               "nouveau inscriptible, puis attends l'essai suivant (toutes les heures)."}]
+    total = len(noms) + len(liens) + len(doublons) + len(incoherences) + len(desaccords) + len(donnees)
     return {"noms": noms, "liens": liens, "doublons": doublons, "incoherences": incoherences, "visages": visages,
-            "contacts": contacts, "desaccords": desaccords, "erreurs": erreurs, "total": total}
+            "contacts": contacts, "desaccords": desaccords, "donnees": donnees, "erreurs": erreurs, "total": total}
 
 
 _LUS: dict[str, tuple[float, list]] = {}
@@ -582,7 +866,7 @@ def carnet_groupes():
         raise HTTPException(409, str(exc) or exc.__class__.__name__) from exc
     return {"groupes": [{"nom": "(sans groupe)", "libelle": "Sans groupe", "nombre": sans}]
             + [{"nom": g["nom"], "libelle": g["nom"], "nombre": g.get("nombre", 0)} for g in lus],
-            "coches": ETAT["reglages"].tout().get("groupes_carnet") or []}
+            "coches": ETAT["reglages"].publics().get("groupes_carnet") or []}
 
 
 @app.post("/api/carnet/ajouter")
@@ -605,7 +889,7 @@ def carnet_ajouter(corps: dict = Body(...)):
     ident = controles.id_carnet(_arbre(), r["poignee"])
     try:
         _carnet().lier(uid, ident)
-        _atelier().journal.poser_suite(r["geste"], {"carnet": {"uid": uid, "ident": ident}})
+        _registre().poser_suite(r["geste"], {"carnet": {"uid": uid, "ident": ident}})
         r["carnet"] = "Contact relié à la nouvelle fiche dans carnet."
     except Exception as exc:                   # noqa: BLE001
         # la ligne du contact revient dans « À traiter » avec « Relier à <cette fiche> » (même visage), sans doublon
@@ -622,12 +906,27 @@ def carnet_relier(corps: dict = Body(...)):
     arbre = _arbre()
     if h not in arbre.personnes:
         raise HTTPException(404, "Cette personne n'est pas (ou plus) dans l'arbre.")
+    uid, ident = str(corps.get("uid", "")), controles.id_carnet(arbre, h)
+    _oublier_lus()
+    try:                                       # 0.11.0 : carnet est lu AVANT, pour savoir ce que l'annulation devra remettre
+        c = next((x for x in _carnet().contacts() if x.get("uid") == uid), None)
+    except Exception as exc:                   # noqa: BLE001
+        raise HTTPException(409, str(exc) or exc.__class__.__name__) from exc
+    if c is None:
+        raise HTTPException(404, "Contact inconnu de carnet : rien n'a été relié.")
+    avant_ident = str(c.get("arbre") or "")
+    if avant_ident == ident:                   # déjà relié à cette fiche : rien à écrire, rien à annuler
+        return {"ok": True, "ligne": None, "deja": True}
     try:
-        _carnet().lier(str(corps.get("uid", "")), controles.id_carnet(arbre, h))
+        _carnet().lier(uid, ident)
     except Exception as exc:                   # noqa: BLE001
         raise HTTPException(409, str(exc)) from exc
     _oublier_lus()
-    return {"ok": True}
+    donnees = {"uid": uid, "ident": ident, "ident_avant": avant_ident}
+    ligne = _noter("liaison", f"Contact de carnet relié à la fiche « {arbre.nom(h)} »."
+                   + (" (il l'était à une autre fiche)" if avant_ident else ""), "ecran", "carnet",
+                   avant=donnees, apres={"uid": uid, "ident": ident}, annulable=True)
+    return {"ok": True, "ligne": ligne, **_decrire_ligne(ligne)}
 
 
 @app.post("/api/carnet/trancher")
@@ -663,7 +962,9 @@ def carnet_trancher(corps: dict = Body(...)):
     except Exception as exc:                   # noqa: BLE001
         raise HTTPException(409, str(exc)) from exc
     _oublier_lus()
-    return {"ok": True, "carnet": r}
+    ligne = _noter("date-carnet", f"Date « {d['champ']} » écrite dans carnet (celle de l'arbre est gardée).", "ecran", "carnet",
+                   detail="La date a été écrite dans les contacts (iCloud) par carnet : Racines ne peut pas la remettre.")
+    return {"ok": True, "carnet": r, "ligne": ligne}
 
 
 @app.post("/api/personnes/{h}/demi")
@@ -694,7 +995,7 @@ def vignette_immich(pid: str):
 @app.get("/api/suggestions")
 def suggestions():
     """Toutes les suggestions de l'arbre, sauf celles écartées (la tuile À traiter de la tranche 4 les reprendra)."""
-    ecartees = _atelier().journal.ecartees()
+    ecartees = _registre().ecartees()
     return {"suggestions": [s for s in _arbre().suggestions() if s["cle"] not in ecartees]}
 
 
@@ -728,7 +1029,7 @@ def _lien_sillage(immich: str, request: Request) -> str:
 @app.get("/api/arbre")
 def arbre_depart(request: Request):
     """L'arbre de départ : la personne choisie dans les réglages (vide : à choisir une fois)."""
-    h = ETAT["reglages"].tout().get("personne_depart", "")
+    h = ETAT["reglages"].publics().get("personne_depart", "")
     arbre = _arbre()
     if not h or h not in arbre.personnes:
         return {"centre": None}
@@ -747,7 +1048,7 @@ def _vue_arbre(arbre: Arbre, h: str, request: Request) -> dict:
     vue = arbre.autour(h)
     immich = arbre.attributs(h).get("Immich", "")
     vue["sillage"] = _lien_sillage(immich, request)
-    vue["depart"] = ETAT["reglages"].tout().get("personne_depart", "")
+    vue["depart"] = ETAT["reglages"].publics().get("personne_depart", "")
     vue["nom"] = arbre.nom(h)
     return vue
 
@@ -758,44 +1059,29 @@ def lieux():
     return {"lieux": sorted({arbre.nom_lieu(h) for h in arbre.lieux} - {""}, key=sans_accents)}
 
 
-@app.get("/api/journal")
-def journal_gestes():
-    return {"gestes": _atelier().journal.liste()}
-
-
-@app.post("/api/journal/{ident}/annuler")
-def annuler_geste(ident: int):
-    exiger_ecriture("Gramps")
-    r = _atelier().annuler(ident)
-    # 0.7.0 : la liaison posée dans carnet par « Ajouter à l'arbre » est retirée avec la fiche (choix de Julien)
-    suite = _atelier().journal.suite(ident).get("carnet")
-    if suite:
-        try:
-            _carnet().retirer(suite["uid"], suite["ident"])
-            r["carnet"] = "Liaison du contact retirée dans carnet."
-        except Exception as exc:               # noqa: BLE001
-            r["carnet"] = f"Fiche retirée, mais carnet garde le lien vers elle : {exc}"
-        _oublier_lus()
-    return _avec_fiche(r)
-
-
 # ================================================================ réglages (0.6.0)
 # Réglages internes de l'appli : les changer ou les restaurer est permis même en lecture seule
 # (la lecture seule ne protège que les services extérieurs).
 
 @app.get("/api/reglages")
 def lire_reglages():
-    return {"reglages": ETAT["reglages"].tout()}
+    # 0.11.0 : `noms` : la table des libellés, la même que celle du Journal ; aucun réglage n'est secret (REGLAGES_SECRETS)
+    return {"reglages": ETAT["reglages"].vue(), "noms": REGLAGES_LIBELLES}
 
 
 @app.put("/api/reglages")
 def changer_reglages(corps=Body(...)):
     if not isinstance(corps, dict):
         raise HTTPException(400, "Réglages attendus sous la forme {clé: valeur}.")
+    reglages = ETAT["reglages"]
     try:
-        return {"reglages": ETAT["reglages"].changer(corps)}
+        avant, apres = reglages.changer_avec_avant(corps)
+    except maison.ValeurRefusee as exc:
+        return JSONResponse({"detail": f"Valeur refusée : {exc}.", "champ": exc.champ}, status_code=400)
     except (TypeError, ValueError) as exc:
         raise HTTPException(400, f"Valeur refusée : {exc}.") from exc
+    _noter_reglages(avant, apres)
+    return {"reglages": reglages.vue()}
 
 
 # ================================================================ sauvegarde (contrat de sauvegarde 1)
@@ -808,13 +1094,18 @@ def externe_sauvegarde(request: Request):
         raise HTTPException(404, "Not Found")                 # MAISON_JETON vide : porte fermée
     if not maison.jeton_valide(maison.jeton_propose(request.headers), acceptes):
         raise HTTPException(401, "Jeton commun manquant ou invalide.")
-    return maison.sauvegarde(APPLI, __version__, ETAT["reglages"].tout(), exclus=EXCLUS_SAUVEGARDE)
+    return maison.sauvegarde(APPLI, __version__, ETAT["reglages"].publics(), exclus=EXCLUS_SAUVEGARDE)
 
 
 def _demander_anneau(le: str = "") -> dict:
     """Demande à l'Anneau ; ses pannes deviennent des messages clairs (404 rien à restaurer, 503 injoignable)."""
-    if le and not JOUR.match(le):
-        raise HTTPException(400, "Date attendue sous la forme AAAA-MM-JJ.")
+    if le:
+        try:
+            if not JOUR.match(le):
+                raise ValueError(le)
+            date.fromisoformat(le)                                # « 2026-13-45 » a la bonne forme mais n'est pas une date
+        except ValueError as exc:
+            raise HTTPException(400, "Date attendue sous la forme AAAA-MM-JJ.") from exc
     try:
         reponse = maison.lire_sauvegarde(APPLI, le, lire=ETAT.get("lire_anneau"))
     except Exception as exc:                                  # noqa: BLE001 — urllib, réseau, JSON…
@@ -837,7 +1128,7 @@ def restaurer_voir(le: str = ""):
         return {"dates": [d for d in dates if isinstance(d, str)]}
     sauve = _demander_anneau(le)
     return {"le": le, "version": sauve.get("version", ""),
-            "differences": maison.differences(ETAT["reglages"].tout(), sauve["reglages"], EXCLUS_SAUVEGARDE)}
+            "differences": maison.differences(ETAT["reglages"].publics(), sauve["reglages"], EXCLUS_SAUVEGARDE)}
 
 
 @app.post("/api/restaurer")
@@ -847,15 +1138,26 @@ def restaurer(corps: dict = Body(...)):
         raise HTTPException(400, "Choisis la date de la sauvegarde à restaurer.")
     sauve = _demander_anneau(le)
     reglages = ETAT["reglages"]
+    avant: dict = {}                           # valeurs d'avant, prises sous le verrou à chaque changement
     appliques, ignores = [], []
-    for d in maison.differences(reglages.tout(), sauve["reglages"], EXCLUS_SAUVEGARDE):
+    for d in maison.differences(reglages.publics(), sauve["reglages"], EXCLUS_SAUVEGARDE):
         try:
-            reglages.changer({d["cle"]: d["sauve"]})
+            d_avant, _ = reglages.changer_avec_avant({d["cle"]: d["sauve"]})
+            avant.setdefault(d["cle"], d_avant[d["cle"]])
             appliques.append(d["cle"])
         except (TypeError, ValueError):
             ignores.append(d["cle"])          # valeur d'une ancienne version qui n'a plus le bon type
     journal.warning("réglages restaurés depuis la sauvegarde du %s : %s", le, ", ".join(appliques) or "aucun")
-    return {"le": le, "appliques": appliques, "ignores": ignores, "reglages": reglages.tout()}
+    if appliques:
+        apres_tout = reglages.tout()
+        _noter_reglages(avant, {k: apres_tout[k] for k in appliques},
+                        f"Réglages restaurés depuis la sauvegarde du {historique.date_courte(le)}")
+    return {"le": le, "appliques": appliques, "ignores": ignores, "reglages": reglages.vue()}
+
+
+# ================================================================ Journal commun (0.11.0)
+# AVANT la route qui sert l'interface (adresse fourre-tout), APRÈS la garde et la lecture seule.
+historique.monter(app, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies), exiger_ecriture)
 
 
 # ================================================================ interface

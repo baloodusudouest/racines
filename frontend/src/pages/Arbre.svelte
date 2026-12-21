@@ -176,34 +176,33 @@
   const court = (t, n = 20) => (t.length > n ? t.slice(0, n - 1) + '…' : t)
   const initiales = (nom) => nom.split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join('').toUpperCase()
   const TYPES = [['parent', 'son parent'], ['enfant', 'son enfant'], ['conjoint', 'son conjoint'], ['frere', 'son frère ou sa sœur']]
-  const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring'
+  const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-courant outline-none focus:border-ring'
 </script>
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && annulerRelier()} />
 
 <header class="mb-4 flex flex-wrap items-end justify-between gap-3">
   <div class="min-w-0">
-    <p class="etiquette">Arbre</p>
-    <h1 class="titre break-words">{vue?.nom || 'Racines'}</h1>
+    <h1 class="titre break-words">{vue?.nom || 'Arbre'}</h1>
   </div>
   {#if vue?.centre}
     <div class="flex flex-wrap gap-2">
-      <Button variant="outline" href={'#/personne/' + vue.centre} class="h-11 px-4">Fiche</Button>
-      {#if vue.sillage}<Button variant="outline" href={vue.sillage} target="_blank" rel="noopener" class="h-11 px-4">Voir dans Sillage</Button>{/if}
-      {#if vue.depart !== vue.centre}<Button variant="ghost" class="h-11" onclick={departIci}>Ouvrir l'arbre ici</Button>{/if}
+      <Button variant="outline" href={'#/personne/' + vue.centre} >Fiche</Button>
+      {#if vue.sillage}<Button variant="outline" href={vue.sillage} target="_blank" rel="noopener" >Voir dans Sillage</Button>{/if}
+      {#if vue.depart !== vue.centre}<Button variant="ghost" onclick={departIci}>Ouvrir l'arbre ici</Button>{/if}
     </div>
   {/if}
 </header>
 
-<label class="mb-4 flex flex-col gap-1.5 text-sm">
+<label class="mb-4 flex flex-col gap-1.5 text-secondaire">
   <span class="sr-only">Aller à une personne</span>
   <input type="search" bind:value={q} placeholder="Aller à une personne…" autocomplete="off" class={classe} />
 </label>
 {#if trouvees.length}
   <ul class="mb-4 flex flex-col divide-y rounded-xl border bg-card" aria-label="Personnes trouvées">
     {#each trouvees as p (p.poignee)}
-      <li><button class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left text-sm" onclick={() => choisirDepart(p)}>
-        <span class="min-w-0 truncate">{p.nom}</span><span class="shrink-0 text-muted-foreground">{p.naissance}</span></button></li>
+      <li><Button variant="ghost" class="h-auto min-h-11 w-full min-w-0 justify-between gap-2 rounded-none border-transparent px-3 py-2 text-left" onclick={() => choisirDepart(p)}>
+        <span class="min-w-0 truncate">{p.nom}</span><span class="shrink-0 text-muted-foreground">{p.naissance}</span></Button></li>
     {/each}
   </ul>
 {/if}
@@ -211,27 +210,27 @@
 {#if source}
   <div class="mb-4 flex min-w-0 flex-col gap-2 rounded-xl border border-primary/50 px-4 py-3" role="region" aria-label="Relier">
     {#if !cible}
-      <p class="text-sm">Touche la personne à relier à <strong>{source.nom}</strong>.</p>
+      <p class="text-secondaire">Touche la personne à relier à <strong>{source.nom}</strong>.</p>
     {:else if choix}
-      <p class="text-sm">{choix.question}</p>
+      <p class="text-secondaire">{choix.question}</p>
       <div class="flex flex-col gap-2">
         {#each choix.options as o}
           <Button variant="outline" class="h-auto min-h-11 justify-start whitespace-normal py-2 text-left" disabled={attente} onclick={() => relier(typeChoisi, o.valeur)}>{o.libelle}</Button>
         {/each}
       </div>
     {:else}
-      <p class="text-sm"><strong>{cible.nom}</strong> est… de <strong>{source.nom}</strong></p>
+      <p class="text-secondaire"><strong>{cible.nom}</strong> est… de <strong>{source.nom}</strong></p>
       <div class="flex flex-wrap gap-2">
         {#each TYPES as [type, libelle]}
-          <Button variant="outline" class="h-10" disabled={attente} onclick={() => relier(type)}>{libelle}</Button>
+          <Button variant="outline" disabled={attente} onclick={() => relier(type)}>{libelle}</Button>
         {/each}
       </div>
     {/if}
-    <div><Button variant="ghost" class="h-10" onclick={annulerRelier}>Annuler</Button></div>
-    {#if message}<p class="text-sm text-destructive" role="alert">{message}</p>{/if}
+    <div><Button variant="ghost" onclick={annulerRelier}>Annuler</Button></div>
+    {#if message}<p class="text-secondaire text-destructive" role="alert">{message}</p>{/if}
   </div>
 {:else if message}
-  <p class="mb-4 rounded-xl border border-destructive/50 px-4 py-2 text-sm" role="alert">{message}</p>
+  <p class="mb-4 rounded-xl border border-destructive/50 px-4 py-2 text-secondaire" role="alert">{message}</p>
 {/if}
 
 {#if erreur}
@@ -241,7 +240,7 @@
 {:else if !vue.centre}
   <Vide titre="Choisis la personne au centre de l'arbre." texte="Cherche-la ci-dessus : l'arbre s'ouvrira sur elle à chaque fois (tu pourras changer)." ton="calme" />
 {:else if disposition}
-  <p class="mb-2 text-xs text-muted-foreground">Toucher : recentrer · appui long puis toucher une autre personne : les relier.</p>
+  <p class="mb-2 text-petit text-muted-foreground">Toucher : recentrer · appui long puis toucher une autre personne : les relier.</p>
   <div bind:this={cadre} class="overflow-auto rounded-2xl border bg-card/40 [touch-action:pan-x_pan-y]" role="region" aria-label="Arbre">
     <svg width={disposition.largeur} height={disposition.hauteur} viewBox={`0 0 ${disposition.largeur} ${disposition.hauteur}`} class="block select-none">
       <defs><clipPath id="rond"><circle cx={R} cy={R} r={R} /></clipPath></defs>

@@ -11,6 +11,7 @@ import pytest
 from app.arbre import controles
 from app.carnet import Carnet
 from app.immich import Immich
+from tests.aides_journal import annuler_ligne
 from tests.test_gestes import api, arbre, atelier, client, fiche, mem, noms  # noqa: F401
 
 
@@ -173,8 +174,8 @@ def test_dates_qualifiees_et_adoption_jamais_signalees(atelier, mem):  # noqa: F
 def test_annuler_l_ajout_retire_la_liaison(api, faux, mem):  # noqa: F811
     r = api.post("/api/carnet/ajouter", json={"uid": "c-zoe"}).json()
     assert faux.liaisons == [("c-zoe", r["poignee"])]
-    a = api.post(f"/api/journal/{r['geste']}/annuler").json()
-    assert "retirée" in a["carnet"] and faux.liaisons == []
+    assert annuler_ligne(api, r['ligne']).status_code == 200
+    assert faux.liaisons == []
     assert [c["uid"] for c in api.get("/api/a-traiter").json()["contacts"]] == ["c-zoe"]
 
 

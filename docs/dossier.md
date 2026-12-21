@@ -9,14 +9,22 @@ personne, corriger les liens, voir l'arbre). Gramps Web reste ouvrable par « Ou
 carnet lit l'arbre dans Gramps ; Sillage, qui le lit à travers carnet, ne change pas.
 
 ## 2. Utilisateurs et écrans
-Julien seul écrit ; les invités proposent depuis Sillage (file d'attente, jamais perdue). Écrans : Arbre (2D de
-travail, appui long pour relier), fiche d'une personne (liens modifiables, + parent / enfant / conjoint / frère ou sœur,
-portrait et photos Immich, actes Paperless, sources), À traiter (visages Immich et fiches carnet hors arbre, doublons,
-incohérences, désaccords de dates, lien Immich disparu), Connexion, Réglages (journal des écritures, Annuler).
+Julien seul écrit ; les invités proposent depuis Sillage (file d'attente, jamais perdue).
+
+**Écran principal : l'Arbre** (`ECRAN_PRINCIPAL = 'arbre'` dans `frontend/src/lib/config.js` ; l'appli s'ouvre dessus quand
+l'adresse est vide). Ordre du rail (charte commune 0.17.0, 0.11.0) : **À traiter** (avec son nombre, le même que celui de
+l'Anneau), **Arbre** (2D de travail, appui long pour relier), **Personnes** (recherche, ajout) avec la **fiche** d'une
+personne (liens modifiables, + parent / enfant / conjoint / frère ou sœur, brouillon enregistré d'un coup), **Connexion** (une
+fiche par service : L'Anneau, Gramps Web, carnet avec le réglage de ses groupes, Immich), **Réglages** en dernier (Restaurer les
+réglages, Journal commun avec Annuler, lignes d'état dont la sauvegarde de Gramps, version, déconnexion). La version en bas du
+rail ouvre le journal des versions. À traiter : une tuile par chose à décider (noms à séparer, liens suggérés, doublons,
+incohérences, dates différentes de carnet, visages Immich et contacts carnet hors de l'arbre, dossier de données refusé).
+L'écran Bascule et la fiche Treemich de Connexion sont retirés en 0.11.0 (portrait, photos Immich, actes Paperless et sources :
+prévus, pas faits).
 
 ## 3. Données et flux
 Gramps fait foi. Attributs Gramps « treemich », « Immich », « carnet ». Dates partagées avec carnet : aucun maître,
-désaccords tranchés dans Racines seule (carnet ne fait plus que lire l'arbre). Bascule par l'API (jamais par GEDCOM).
+désaccords tranchés dans Racines seule (carnet ne fait plus que lire l'arbre). Bascule faite par l'API (jamais par GEDCOM) ; la commande `python -m app.bascule` reste en console.
 
 ## 4. Architecture
 FastAPI + Svelte 5 + Tailwind 4 (socle), port 8126, couleur châtaigne `#a77a5f`. Gramps Web en version fixe,
@@ -24,7 +32,7 @@ FastAPI + Svelte 5 + Tailwind 4 (socle), port 8126, couleur châtaigne `#a77a5f`
 
 ## 5. Sécurité
 Comptes Gramps : Julien Owner, « racines » Editor, « carnet » en lecture. Jetons en mémoire. Toujours `If-Match` ;
-sur 412, une relecture puis message. Annuler = transactions Gramps d'un geste, en ordre inverse, jamais forcé.
+sur 412, une relecture puis message. Annuler = transactions Gramps d'un geste, en ordre inverse, jamais forcé, depuis une ligne du Journal commun (0.11.0).
 Sauvegarde Gramps XML chaque nuit, restauration jouée avant la bascule, copie hors NAS chiffrée. Dépôt public : aucune
 personne réelle.
 

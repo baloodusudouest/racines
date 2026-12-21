@@ -6,7 +6,7 @@ from __future__ import annotations
 import pytest
 
 from app.arbre.gestes import Atelier, LectureSeule, Refus
-from app.arbre.journal import Journal
+from app.arbre.transactions import Transactions
 from tests.test_gestes import api, arbre, atelier, client, fiche, mem, noms  # noqa: F401  (fixtures partagées)
 
 
@@ -35,7 +35,7 @@ def test_toute_une_famille_d_un_coup_et_un_seul_annuler(atelier, mem):
         ],
     })
     assert r["geste"] and r["libelle"].startswith("Fiche de Olga CYPRÈS")
-    assert len(atelier.journal.liste()) == 1                          # un seul geste au journal
+    assert len(atelier.registre.liste()) == 1                          # un seul geste au journal
     f = fiche(mem, "po")
     assert f["prenoms"] == "Olga Marie" and f["naissance_detail"]["date"] == "1970"
     assert noms(f["conjoints"]) == ["Basile IF"] and f["conjoints"][0]["en_couple"]
@@ -93,7 +93,7 @@ def test_echec_pendant_l_ecriture_defait_tout(atelier, mem):
             {"id": "e1", "type": "enfant", "cible": "pc", "avec": "brouillon:c1"}]})
     assert e.value.champ == "e1.cible" and "déjà enfant" in str(e.value)
     assert mem.instantane() == avant
-    assert atelier.journal.liste() == []
+    assert atelier.registre.liste() == []
 
 
 def test_personne_de_l_arbre_deja_liee_refusee_d_avance(atelier, mem):
@@ -151,7 +151,7 @@ def test_choix_proposes_par_la_fiche(atelier, mem):
 
 
 def test_lecture_seule(mem, tmp_path):
-    seule = Atelier(client(mem), Journal(tmp_path / "j.sqlite"), lecture_seule=True)
+    seule = Atelier(client(mem), Transactions(tmp_path / "j.sqlite"), lecture_seule=True)
     with pytest.raises(LectureSeule):
         seule.enregistrer_fiche("po", {"ajouts": [{"id": "a", "type": "conjoint", "nouvelle": {"prenoms": "B"}}]})
     assert mem.ecritures() == []
@@ -166,7 +166,7 @@ def test_api_fiche_d_un_coup(api, mem):
     assert r.status_code == 200
     corps = r.json()
     assert corps["geste"] and noms(corps["fiche"]["enfants"]) == ["Jade IF"]
-    assert len(api.get("/api/journal").json()["gestes"]) == 1
+    assert len(api.get("/api/journal").json()["lignes"]) == 1
     refus = api.post("/api/personnes/po/fiche", json={"ajouts": [
         {"id": "z", "type": "enfant", "nouvelle": {"prenoms": "Y", "naissance": {"date": "??"}}, "avec": "nouvelle"}]})
     assert refus.status_code == 409 and refus.json()["champ"] == "z.naissance"

@@ -38,13 +38,13 @@
   })
 </script>
 
-<div bind:this={racine} class={cn('flex min-w-0 flex-col gap-1.5 text-sm', classe)}>
+<div bind:this={racine} class={cn('flex min-w-0 flex-col gap-1.5 text-secondaire', classe)}>
   <label for={idControle} class="min-w-0">{label}</label>
   {@render children?.()}
   {#if erreur}
-    <span id={idErreur} class="text-xs text-destructive">{erreur}</span>
+    <span id={idErreur} class="text-petit text-destructive">{erreur}</span>
   {/if}
   {#if aide}
-    <span id={idAide} class="text-xs text-muted-foreground">{aide}</span>
+    <span id={idAide} class="text-petit text-muted-foreground">{aide}</span>
   {/if}
 </div>

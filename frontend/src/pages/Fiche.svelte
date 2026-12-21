@@ -1,7 +1,7 @@
 <script>
   // Fiche d'une personne.
   // Lecture : identité, liens (parents, conjoints avec mariage et divorce, enfants, frères et sœurs), suggestions,
-  // « Demi-frère par … », suppression confirmée en tapant le nom, « Ouvrir dans Gramps ».
+  // « Demi-frère par … », suppression confirmée par un appui maintenu, « Ouvrir dans Gramps ».
   // 0.9.0 (choix de Julien du 18/12/2026) : « Modifier la fiche » met TOUTE la fiche en brouillon — identité, mariages,
   // personnes ajoutées (nouvelles ou déjà dans l'arbre) comme parent, conjoint, enfant, frère ou sœur, liens retirés.
   // Rien n'est écrit avant « Enregistrer » : tout part d'un coup (POST /api/personnes/<h>/fiche), un seul geste au
@@ -19,6 +19,7 @@
   import FormPersonne from '$lib/components/FormPersonne.svelte'
   import LigneAjout from '$lib/components/LigneAjout.svelte'
   import { dernier, montrer } from '$lib/gestes.svelte.js'
+  import BoutonMaintenu from '$lib/components/BoutonMaintenu.svelte'
   import { garde, QUESTION_QUITTER } from '$lib/brouillon.svelte.js'
 
   let { poignee, ondeconnecte, lectureSeule = false } = $props()
@@ -28,7 +29,7 @@
   let message = $state('')
   let erreurs = $state({})
   let attente = $state(false)
-  let suppression = $state(null)   // bilan + texte tapé
+  let suppression = $state(null)   // bilan de la suppression
   let lieux = $state([])
 
   // Brouillon de la fiche (null : lecture)
@@ -123,8 +124,11 @@
     }
   }
 
+  // 0.11.0 : « Abandonner » demande une confirmation dans la page (plus de fenêtre du navigateur) quand des changements existent
+  let abandonDemande = $state(false)
   function abandonner() {
-    if (nbChangements && !window.confirm(QUESTION_QUITTER)) return
+    if (nbChangements && !abandonDemande) { abandonDemande = true; return }
+    abandonDemande = false
     edition = null
     couple = null
     erreurs = {}
@@ -263,15 +267,15 @@
 
   async function ouvrirSuppression() {
     try {
-      suppression = { ...(await api.get(`/api/personnes/${poignee}/suppression`)), texte: '' }
+      suppression = await api.get(`/api/personnes/${poignee}/suppression`)
     } catch (err) {
       message = err.message
     }
   }
 
-  async function supprimer(e) {
-    e.preventDefault()
-    if (await geste(() => api.post(`/api/personnes/${poignee}/supprimer`, { confirmation: suppression.texte }))) {
+  // 0.11.0 : la suppression se confirme par un appui maintenu (BoutonMaintenu) ; le serveur reçoit toujours le nom, qu'il compare
+  async function supprimer() {
+    if (await geste(() => api.post(`/api/personnes/${poignee}/supprimer`, { confirmation: suppression.nom }))) {
       location.hash = '#/personnes'
     }
   }
@@ -284,13 +288,13 @@
   ]
   const titresAjout = { parent: 'Nouveau parent', conjoint: 'Nouveau conjoint', enfant: 'Nouvel enfant', frere: 'Nouveau frère ou nouvelle sœur' }
   const vie = (p) => [p.naissance, p.deces].filter(Boolean).join(' – ')
-  const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring'
+  const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-courant outline-none focus:border-ring'
   const exclus = $derived(edition ? edition.ajouts.filter((x) => x.cible).map((x) => x.cible.poignee) : [])
 </script>
 
 <svelte:window onbeforeunload={retenir} />
 
-<p class="mb-3 text-sm"><a href="#/personnes" class="text-muted-foreground hover:text-foreground">← Personnes</a></p>
+<p class="mb-3 text-secondaire"><a href="#/personnes" class="text-muted-foreground hover:text-foreground">← Personnes</a></p>
 
 {#if erreur}
   <Vide titre="Cette fiche n'a pas pu être lue." texte={erreur} action={{ libelle: 'Retour aux personnes', href: '#/personnes' }} />
@@ -299,16 +303,16 @@
 {:else}
   <header class="mb-5 flex flex-wrap items-end justify-between gap-3">
     <div class="min-w-0">
-      <p class="etiquette">{f.genre}{f.surnom ? ' · « ' + f.surnom + ' »' : ''}</p>
       <h1 class="titre break-words">{f.nom}</h1>
-      {#if vie(f) || f.decede}<p class="mt-1 text-muted-foreground">{vie(f) || 'décédé(e)'}</p>{/if}
+      <p class="mt-1 text-courant text-muted-foreground">{[f.genre, f.surnom ? '« ' + f.surnom + ' »' : '', vie(f) || (f.decede ? 'décédé(e)' : '')].filter(Boolean).join(' · ')}</p>
+      {#if lectureSeule}<p class="mt-1 text-secondaire text-muted-foreground">Lecture seule : rien n'est écrit dans Gramps.</p>{/if}
     </div>
     <div class="flex flex-wrap gap-2">
       {#if !edition}
-        <Button onclick={() => ouvrirEdition()} disabled={lectureSeule} class="h-11 px-4"><Pencil aria-hidden="true" /> Modifier la fiche</Button>
-        <Button variant="outline" href={'#/arbre/' + f.poignee} class="h-11 px-4">Voir dans l'arbre</Button>
+        <Button onclick={() => ouvrirEdition()} disabled={lectureSeule}><Pencil aria-hidden="true" /> Modifier la fiche</Button>
+        <Button variant="outline" href={'#/arbre/' + f.poignee}>Voir dans l'arbre</Button>
         {#if f.lien_gramps}
-          <Button variant="outline" href={f.lien_gramps} target="_blank" rel="noopener" class="h-11 px-4">
+          <Button variant="outline" href={f.lien_gramps} target="_blank" rel="noopener">
             <ExternalLink aria-hidden="true" /> Ouvrir dans Gramps
           </Button>
         {/if}
@@ -316,15 +320,15 @@
     </div>
   </header>
 
-  {#if message && !edition}<p class="mb-4 rounded-xl border border-destructive/50 px-4 py-2 text-sm" role="alert">{message}</p>{/if}
+  {#if message && !edition}<p class="mb-4 rounded-xl border border-destructive/50 px-4 py-2 text-secondaire" role="alert">{message}</p>{/if}
   {#if f.doublons?.length && !edition}
-    <p class="mb-4 rounded-xl border border-primary/50 px-4 py-2 text-sm" role="status">
+    <p class="mb-4 rounded-xl border border-primary/50 px-4 py-2 text-secondaire" role="status">
       Doublon probable : {f.doublons.map((d) => d.fiches.map((x) => x.nom).join(' et ')).join(' ; ')}.
       <a href="#/a-traiter" class="underline">Fusionner ou séparer dans À traiter</a>
     </p>
   {/if}
   {#if edition}
-    <p class="mb-4 rounded-xl border border-primary/50 px-4 py-2 text-sm" role="status">
+    <p class="mb-4 rounded-xl border border-primary/50 px-4 py-2 text-secondaire" role="status">
       Fiche en modification : rien n'est écrit avant « Enregistrer ». Tout part d'un coup, et s'annule d'un coup.
     </p>
   {/if}
@@ -332,13 +336,13 @@
   <div class="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
     <!-- Identité -->
     <section class="flex min-w-0 flex-col gap-4 self-start rounded-2xl border bg-card p-4 md:p-5" aria-labelledby="titre-identite">
-      <h2 id="titre-identite" class="text-lg font-semibold">Identité</h2>
+      <h2 id="titre-identite" class="text-intertitre font-semibold">Identité</h2>
       {#if edition}
         <div class="flex min-w-0 flex-col gap-4" role="form" aria-label="Identité">
           <FormPersonne bind:valeurs={edition.identite} {erreurs} {lieux} />
         </div>
       {:else}
-        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-secondaire">
           <dt class="text-muted-foreground">Prénoms</dt><dd class="break-words">{f.prenoms || '—'}</dd>
           <dt class="text-muted-foreground">Nom</dt><dd class="break-words">{f.nom_famille || '—'}</dd>
           <dt class="text-muted-foreground">Naissance</dt>
@@ -356,17 +360,17 @@
 
     <!-- Liens -->
     <section class="flex min-w-0 flex-col gap-5 rounded-2xl border bg-card p-4 md:p-5" aria-labelledby="titre-liens">
-      <h2 id="titre-liens" class="text-lg font-semibold">Liens</h2>
+      <h2 id="titre-liens" class="text-intertitre font-semibold">Liens</h2>
       {#if f.suggestions?.length && !edition}
         <div class="flex min-w-0 flex-col gap-2" role="region" aria-label="Suggestions">
           <h3 class="etiquette">Suggestions</h3>
           {#each f.suggestions as s (s.cle)}
             <div class="flex min-w-0 flex-col gap-2 rounded-xl border border-primary/40 px-3 py-2">
-              <p class="text-sm">{s.texte}</p>
-              <p class="text-xs text-muted-foreground">{s.detail}</p>
+              <p class="text-secondaire">{s.texte}</p>
+              <p class="text-petit text-muted-foreground">{s.detail}</p>
               <div class="flex flex-wrap gap-2">
-                <Button variant="outline" class="h-10" disabled={attente || lectureSeule} onclick={() => accepter(s)}>Oui, relier</Button>
-                <Button variant="ghost" class="h-10" disabled={attente} onclick={() => ecarter(s)}>Non</Button>
+                <Button variant="outline" disabled={attente || lectureSeule} onclick={() => accepter(s)}>Oui, relier</Button>
+                <Button variant="ghost" disabled={attente} onclick={() => ecarter(s)}>Non</Button>
               </div>
             </div>
           {/each}
@@ -377,13 +381,13 @@
         <div class="flex min-w-0 flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <h3 class="etiquette">{g.titre}</h3>
-            <Button variant="ghost" size="sm" class="h-9" disabled={lectureSeule}
+            <Button variant="ghost" size="sm" disabled={lectureSeule}
                     onclick={() => (edition ? ajouter(g.type) : ouvrirEdition(g.type))}>
               <Plus aria-hidden="true" /> {g.bouton}
             </Button>
           </div>
           {#if f[g.cle].length === 0 && lignes.length === 0}
-            <p class="text-sm text-muted-foreground">{g.vide}</p>
+            <p class="text-secondaire text-muted-foreground">{g.vide}</p>
           {/if}
           {#if f[g.cle].length}
             <ul class="flex flex-col divide-y rounded-xl border">
@@ -393,7 +397,7 @@
                   <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
                     <a href={'#/personne/' + p.poignee} class={'min-w-0 flex-1 hover:underline' + (retire ? ' line-through opacity-60' : '')}>
                       <span class="block truncate">{p.nom}</span>
-                      <span class="block truncate text-xs text-muted-foreground">
+                      <span class="block truncate text-petit text-muted-foreground">
                         {vie(p)}
                         {#if g.type === 'conjoint'}{vie(p) ? ' · ' : ''}{p.en_couple ? 'en couple' : 'parents ensemble'}{/if}
                         {#if g.type === 'enfant' && p.avec}{vie(p) ? ' · ' : ''}avec {p.avec}{/if}
@@ -404,21 +408,21 @@
                     {#if edition}
                       <div class="flex shrink-0 gap-1">
                         {#if g.type === 'conjoint' && !retire}
-                          <Button variant="ghost" size="sm" class="h-9" onclick={() => ouvrirCouple(p)}>
+                          <Button variant="ghost" size="sm" onclick={() => ouvrirCouple(p)}>
                             Mariage{edition.couples[p.famille] ? ' (modifié)' : ''}
                           </Button>
                         {/if}
                         {#if !(g.type === 'frere' && p.par_les_parents)}
-                          <Button variant="ghost" size="sm" class="h-9" onclick={() => basculerRetrait(g.type, p)}>
+                          <Button variant="ghost" size="sm" onclick={() => basculerRetrait(g.type, p)}>
                             {#if retire}<Undo2 aria-hidden="true" /> Garder{:else}Retirer{/if}
                           </Button>
                         {/if}
                       </div>
                     {/if}
                   </div>
-                  {#if retire}<p class="text-xs text-destructive">Sera retiré(e) des {g.titre.toLowerCase()} à l'enregistrement.</p>{/if}
+                  {#if retire}<p class="text-petit text-destructive">Sera retiré(e) des {g.titre.toLowerCase()} à l'enregistrement.</p>{/if}
                   {#if g.type === 'conjoint' && (p.mariage.date || p.mariage.lieu || p.divorce.date)}
-                    <p class="text-xs text-muted-foreground">
+                    <p class="text-petit text-muted-foreground">
                       {#if p.mariage.date || p.mariage.lieu}Mariage : {[p.mariage.date, p.mariage.lieu].filter(Boolean).join(', ')}{/if}
                       {#if p.divorce.date || p.divorce.lieu} · Divorce : {[p.divorce.date, p.divorce.lieu].filter(Boolean).join(', ')}{/if}
                     </p>
@@ -426,7 +430,7 @@
                   {#if g.type === 'frere' && p.parents_possibles?.length && !edition}
                     <div class="flex flex-wrap gap-1" role="group" aria-label={'Parent commun avec ' + p.nom}>
                       {#each p.parents_possibles as q}
-                        <Button variant="outline" size="sm" class="h-9" disabled={attente || lectureSeule}
+                        <Button variant="outline" size="sm" disabled={attente || lectureSeule}
                                 onclick={() => geste(() => api.post(`/api/personnes/${poignee}/demi`, { frere: p.poignee, parent: q.poignee }))}>
                           Demi-{p.genre === 'femme' ? 'sœur' : 'frère'} par {q.nom}
                         </Button>
@@ -442,7 +446,7 @@
                         <Champ label="Lieu du divorce"><input type="text" bind:value={couple.divorce.lieu} class={classe} list="lieux-couple" /></Champ>
                       </div>
                       <datalist id="lieux-couple">{#each lieux as l}<option value={l}></option>{/each}</datalist>
-                      <p class="text-xs text-muted-foreground">Vider une date et son lieu retire l'événement. Écrit avec le reste de la fiche.</p>
+                      <p class="text-petit text-muted-foreground">Vider une date et son lieu retire l'événement. Écrit avec le reste de la fiche.</p>
                       <div class="flex flex-wrap gap-2">
                         <Button type="submit" variant="outline">Garder dans le brouillon</Button>
                         <Button type="button" variant="ghost" onclick={() => (couple = null)}>Fermer</Button>
@@ -467,25 +471,23 @@
   {#if !edition}
     <!-- Suppression (geste immédiat, hors brouillon) -->
     <section class="mt-4 flex min-w-0 flex-col gap-3 rounded-2xl border border-destructive/30 p-4 md:p-5" aria-labelledby="titre-supprimer">
-      <h2 id="titre-supprimer" class="text-lg font-semibold">Supprimer la personne</h2>
+      <h2 id="titre-supprimer" class="text-intertitre font-semibold">Supprimer la personne</h2>
       {#if !suppression}
-        <p class="text-sm text-muted-foreground">Retire la personne de l'arbre avec ses liens. Le geste s'annule depuis le bandeau ou le journal (Réglages).</p>
-        <div><Button variant="destructive" disabled={lectureSeule} onclick={ouvrirSuppression}>Supprimer…</Button></div>
+        <p class="text-secondaire text-muted-foreground">Retire la personne de l'arbre avec ses liens. Le geste s'annule depuis le bandeau ou le Journal (Réglages).</p>
+        <div><Button variant="outline" disabled={lectureSeule} onclick={ouvrirSuppression}>Supprimer…</Button></div>
       {:else}
-        <form class="flex min-w-0 flex-col gap-3" onsubmit={supprimer}>
-          <p class="text-sm">
+        <div class="flex min-w-0 flex-col gap-3">
+          <p class="text-secondaire">
             Partent avec {suppression.nom} : {suppression.liens} lien{suppression.liens > 1 ? 's' : ''} dans l'arbre
             {#if Object.keys(suppression.liens_maison).length}, et son lien avec {Object.keys(suppression.liens_maison).join(', ')}
               (carnet et Sillage ne la verront plus ; un Annuler la rend){/if}.
           </p>
-          <Champ label={`Pour confirmer, tape « ${suppression.nom} »`} erreur={erreurs.confirmation}>
-            <input type="text" bind:value={suppression.texte} autocomplete="off" class={classe} />
-          </Champ>
-          <div class="flex flex-wrap gap-2">
-            <Button type="submit" variant="destructive" disabled={attente || !suppression.texte.trim()}>Supprimer</Button>
-            <Button type="button" variant="outline" onclick={() => (suppression = null)}>Garder</Button>
+          {#if erreurs.confirmation}<p class="text-secondaire text-destructive" role="alert">{erreurs.confirmation}</p>{/if}
+          <div class="flex flex-wrap items-center gap-2">
+            <BoutonMaintenu forme="bouton" nom="Supprimer" disabled={attente || lectureSeule} onconfirme={supprimer} />
+            <Button variant="outline" onclick={() => (suppression = null)}>Garder</Button>
           </div>
-        </form>
+        </div>
       {/if}
     </section>
   {:else}
@@ -495,13 +497,17 @@
       class="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-xl flex-col gap-2 rounded-xl border bg-card px-4 py-3 shadow-lg md:bottom-6 md:left-56"
       role="region" aria-label="Enregistrer la fiche"
     >
-      {#if message}<p class="text-sm text-destructive" role="alert">{message}</p>{/if}
+      {#if message}<p class="text-secondaire text-destructive" role="alert">{message}</p>{/if}
       <div class="flex flex-wrap items-center gap-2">
-        <span class="min-w-0 flex-1 text-sm text-muted-foreground">
+        <span class="min-w-0 flex-1 text-secondaire text-muted-foreground">
           {nbChangements === 0 ? 'Aucun changement' : nbChangements + ' changement' + (nbChangements > 1 ? 's' : '')}
         </span>
-        <Button variant="outline" class="h-11" disabled={attente} onclick={abandonner}>Abandonner</Button>
-        <Button class="h-11" disabled={attente || nbChangements === 0} onclick={enregistrer}>
+        {#if abandonDemande}
+          <span class="text-secondaire">Abandonner {nbChangements > 1 ? 'les ' + nbChangements + ' changements' : 'le changement'} ?</span>
+          <Button variant="outline" onclick={() => (abandonDemande = false)}>Rester</Button>
+        {/if}
+        <Button variant="outline" disabled={attente} onclick={abandonner}>Abandonner</Button>
+        <Button disabled={attente || nbChangements === 0} onclick={enregistrer}>
           {attente ? 'Écriture…' : 'Enregistrer'}
         </Button>
       </div>

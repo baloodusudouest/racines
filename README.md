@@ -3,6 +3,11 @@
 Appli maison de l'arbre généalogique, sur **Gramps Web** (qui remplace Treemich). FastAPI + Svelte 5 + Tailwind 4,
 partie du `socle` commun. Port 8126. Couleur : châtaigne (`#a77a5f`).
 
+## 0.11.0 — charte commune 0.17.0
+
+À traiter en tuiles et en tête du rail, Journal commun avec Annuler (Réglages), écran **Bascule** et fiche **Treemich** retirés
+(la commande `python -m app.bascule` reste en console). Détail : `CHANGELOG.md`.
+
 ## 0.3.0 — tranche 2 : fiche, liens, ajout
 
 Écrans **Personnes** (recherche, ajout) et **Fiche** (identité, naissance, décès, liens, mariage et divorce,
@@ -22,8 +27,9 @@ seul processus).
 | `ecrire` | écrit l'arbre dans un Gramps **vide**, en une seule transaction, puis relit et compare | Gramps, `rapport.json` |
 | `comparer` | relit Gramps et compare à l'instantané | `rapport.json` |
 
-L'écran **Bascule** montre l'essai ou le rapport : comptes Treemich / Gramps, écarts, choix « à vérifier », ce qui
-n'est pas encore repris. Rien n'est jamais écrit dans Treemich.
+L'essai et le rapport contiennent les comptes Treemich / Gramps, les écarts, les choix « à vérifier » et ce qui n'est pas encore
+repris (l'écran **Bascule** qui les montrait est retiré en 0.11.0 ; les fichiers restent dans `bascule/`). Rien n'est jamais écrit
+dans Treemich.
 
 Pourquoi pas le GEDCOM de Treemich : il ne contient aucun lien parent → enfant, aucune fratrie, aucun identifiant
 Immich, et réduit le genre « Autre » à « inconnu ».

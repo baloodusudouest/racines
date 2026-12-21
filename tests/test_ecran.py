@@ -1,13 +1,15 @@
 """Tests d'écran (0.1.0) : Racines dans un vrai navigateur, sur PC, iPhone et petit téléphone (360 px).
 
 À chaque écran : aucune erreur de page, aucune erreur ni avertissement dans la console, aucun débordement horizontal.
-L'essai de bascule affiché est fabriqué depuis l'arbre INVENTÉ des faux services (aucune personne réelle).
+L'arbre affiché est INVENTÉ (faux Gramps, aucune personne réelle). 0.11.0 : l'écran Bascule n'existe plus ; menu, À traiter, Réglages,
+Connexion, version et journal des versions sont éprouvés sur PC, iPhone et petit téléphone.
 Sautés si Playwright ou l'interface compilée manquent (la CI les installe : voir .github/workflows/tests.yml).
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import threading
@@ -74,7 +76,7 @@ def navigateur():
         b.close()
 
 
-def ouvrir(navigateur, adresse, taille, page_hash="bascule", tolere=()):
+def ouvrir(navigateur, adresse, taille, page_hash="arbre", tolere=()):
     page = navigateur.new_page(viewport=TAILLES[taille])
     erreurs = []
     page.on("pageerror", lambda e: erreurs.append(f"exception : {e}"))
@@ -95,87 +97,98 @@ def sans_debordement(page):
 
 
 @pytest.mark.parametrize("taille", TAILLES)
-def test_bascule_pas_commencee(navigateur, adresse, donnees, taille):
-    shutil.rmtree(donnees / "bascule", ignore_errors=True)
-    page, erreurs = ouvrir(navigateur, adresse, taille)
-    page.get_by_text("La bascule n'a pas encore commencé.").wait_for()
+def test_menu_dans_l_ordre_et_sans_bascule(navigateur, adresse, taille):
+    """0.11.0 : À traiter en premier, puis Arbre et Personnes, puis Connexion et Réglages en dernier ; plus de Bascule."""
+    page, erreurs = ouvrir(navigateur, adresse, taille, "arbre", tolere=VIGNETTES)
+    noms = page.evaluate("""() => [...document.querySelectorAll('nav[aria-label=Sections] a')]
+        .map((a) => a.getAttribute('aria-label') || a.textContent.trim().replace(/\\s+/g, ' '))""")
+    assert [re.sub(r",? ?\d+$", "", n) for n in noms] == ["À traiter", "Arbre", "Personnes", "Connexion", "Réglages"]
+    assert "Bascule" not in " ".join(noms)
+    if taille == "pc":
+        assert page.locator("nav[aria-label=Sections] img[src='/icone.svg']").count() == 1
+        assert "Racines" in page.locator("nav[aria-label=Sections]").inner_text()
     sans_debordement(page)
     assert erreurs == []
     page.close()
 
 
-@pytest.mark.parametrize("taille", TAILLES)
-def test_bascule_essai_affiche(navigateur, adresse, donnees, taille):
-    from app.bascule.__main__ import resume_essai
-    from app.bascule.treemich import Treemich
-    from tests.faux_services import FauxTreemich
-    inst = Treemich("http://t", "a@b", "x", transport=httpx.MockTransport(FauxTreemich())).instantane()
-    (donnees / "bascule").mkdir(exist_ok=True)
-    (donnees / "bascule" / "treemich-20261212-170000.json").write_text(json.dumps(inst))
-    (donnees / "bascule" / "essai.json").write_text(json.dumps(resume_essai(inst, "treemich-20261212-170000.json")))
-    page, erreurs = ouvrir(navigateur, adresse, taille)
-    page.get_by_text("Essai à blanc (rien écrit)").wait_for()
-    page.get_by_text("Équivalent", exact=True).wait_for()
-    page.get_by_role("region", name="À vérifier").wait_for()
-    page.get_by_role("region", name="Non repris").wait_for()
-    page.get_by_role("region", name="Champs pas encore traduits").wait_for()
-    sans_debordement(page)
+def test_l_appli_s_ouvre_sur_l_arbre(navigateur, adresse):
+    from app import main
+    main.ETAT["reglages"].changer({"personne_depart": ""})
+    page, erreurs = ouvrir(navigateur, adresse, "pc", "", tolere=VIGNETTES)
+    page.get_by_text("Choisis la personne au centre de l'arbre.").wait_for()
+    page.close()
+
+
+def test_une_adresse_inconnue_revient_a_l_arbre(navigateur, adresse):
+    page, erreurs = ouvrir(navigateur, adresse, "pc", "bascule")
+    page.wait_for_function("location.hash === '#/arbre'")
+    page.close()
+
+
+def test_le_rail_montre_le_meme_nombre_que_l_anneau(navigateur, adresse):
+    from app import main
+    memoire = main._atelier().g.client._transport.handler
+    if not any(not (p.get("primary_name") or {}).get("surname_list") for p in memoire.objets["Person"].values()):
+        memoire.modifier_a_cote("Person", "pd", primary_name={"_class": "Name", "first_name": "Denis Gaspard Orme",
+                                                               "nick": "", "surname_list": []})
+    page, erreurs = ouvrir(navigateur, adresse, "pc", "arbre", tolere=VIGNETTES)
+    compteur = page.locator("nav[aria-label=Sections] [data-compteur]")
+    compteur.wait_for()
+    total = page.evaluate("fetch('/api/maison/a-traiter').then((r) => r.json()).then((j) => j.total)")      # le calcul de l'Anneau
+    assert int(compteur.inner_text()) == total > 0
+    page.close()
+
+
+@pytest.mark.parametrize("taille", ["pc", "iphone"])
+def test_version_en_bas_du_rail_ou_de_reglages_puis_changelog(navigateur, adresse, taille):
+    from app import __version__
+    page, erreurs = ouvrir(navigateur, adresse, taille, "reglages" if taille == "iphone" else "arbre", tolere=VIGNETTES)
+    bouton = page.get_by_role("button", name=f"Nouveautés de la version {__version__}")
+    bouton.last.wait_for() if taille == "iphone" else bouton.first.wait_for()
+    (bouton.last if taille == "iphone" else bouton.first).click()
+    dialogue = page.get_by_role("dialog")
+    dialogue.get_by_role("heading", name=f"Nouveautés · {__version__}").wait_for()
+    dialogue.get_by_text("charte commune 0.17.0").first.wait_for()
+    corps = dialogue.inner_text()
+    assert not re.search(r"\b20\d\d-\d\d-\d\d\b", corps) and "<script" not in corps      # dates communes, jamais de HTML
+    page.keyboard.press("Escape")
+    dialogue.wait_for(state="detached")
     assert erreurs == []
     page.close()
 
 
 @pytest.mark.parametrize("taille", TAILLES)
-def test_liste_de_plus_de_5_lignes_repliee_au_depart(navigateur, adresse, donnees, taille):
-    """0.10.0 : une liste de plus de 5 éléments est repliée au départ, s'ouvre au clic, se referme, et l'appli n'en garde aucune
-    mémoire ; une liste d'écarts (« à corriger ») reste ouverte."""
-    from app.bascule.__main__ import resume_essai
-    from app.bascule.treemich import Treemich
-    from tests.faux_services import FauxTreemich
-    inst = Treemich("http://t", "a@b", "x", transport=httpx.MockTransport(FauxTreemich())).instantane()
-    (donnees / "bascule").mkdir(exist_ok=True)
-    fichier = donnees / "bascule" / "essai.json"
-    avant = fichier.read_text() if fichier.exists() else None
-    essai = resume_essai(inst, "treemich-20261212-170000.json")
-    essai["a_verifier"] = [f"Ligne à vérifier {i}" for i in range(1, 8)]
-    fichier.write_text(json.dumps(essai))
-    try:
-        page, erreurs = ouvrir(navigateur, adresse, taille)
-        region = page.get_by_role("region", name="À vérifier")
-        region.wait_for()
-        liste = region.locator("details[data-repliable]")
-        assert int(liste.locator("summary [aria-label$='éléments']").inner_text()) == 7
-        assert not liste.evaluate("(d) => d.open")                                # plus de 5 : repliée au départ
-        assert not region.get_by_text("Ligne à vérifier 1").is_visible()
-        liste.locator("summary").click()
-        assert liste.evaluate("(d) => d.open")
-        region.get_by_text("Ligne à vérifier 1").wait_for(state="visible")
-        sans_debordement(page)
-        liste.locator("summary").click()
-        assert not liste.evaluate("(d) => d.open")
-        liste.locator("summary").click()                                           # rouverte, puis rechargement : aucune mémoire
-        page.reload()
-        region.wait_for()
-        assert not region.locator("details[data-repliable]").evaluate("(d) => d.open")
-        assert erreurs == []
-        page.close()
-    finally:
-        if avant is None:
-            fichier.unlink()
-        else:
-            fichier.write_text(avant)
-
-
-@pytest.mark.parametrize("taille", TAILLES)
-def test_bascule_sauvegarde_affichee(navigateur, adresse, donnees, taille):
+def test_reglages_par_blocs_et_lignes_d_etat(navigateur, adresse, donnees, taille):
+    """0.11.0 : Restaurer, Journal, lignes d'état (dont la sauvegarde de Gramps), version, déconnexion ; aucun bloc « Dossier de
+    données » ni bouton témoin ; aucun nom de variable ni date machine."""
     (donnees / "sauvegardes").mkdir(exist_ok=True)
     (donnees / "sauvegardes" / "derniere.json").write_text(json.dumps({
         "le": "2026-12-13T01:30:00+00:00", "fichier": "gramps-20261213-023000.gramps", "taille": 51234,
-        "gardes": 3, "retires": [], "comparaison": {"equivalent": False, "ecarts": ["Lien parent → enfant absent de "
-                                                    "la sauvegarde : t-un-identifiant-tres-long-sans-espace-aucun"],
-                                                    "comptes": {}}}))
-    page, erreurs = ouvrir(navigateur, adresse, taille)
-    page.get_by_role("region", name="Sauvegarde de Gramps").wait_for()
-    page.get_by_text("1 écart(s)").wait_for()
+        "gardes": 3, "retires": [], "comparaison": {"equivalent": False, "ecarts": ["Lien parent absent"], "comptes": {}}}))
+    page, erreurs = ouvrir(navigateur, adresse, taille, "reglages", tolere=VIGNETTES)
+    titres = [t.strip() for t in page.locator("main h2").all_inner_texts()]
+    assert titres.index("Restaurer les réglages") < titres.index("Journal") < titres.index("État")
+    assert "Dossier de données" not in titres
+    page.get_by_text("Sauvegarde de Gramps", exact=True).wait_for()
+    page.get_by_text("1 écart(s) à la relecture").wait_for()
+    texte = page.locator("main").inner_text()
+    assert "témoin" not in texte.lower() and "RACINES_" not in texte and "MAISON_" not in texte
+    assert not re.search(r"\b20\d\d-\d\d-\d\d(T|\b)", texte) and "gramps-2026" not in texte
+    page.get_by_role("button", name="Se déconnecter").wait_for()
+    sans_debordement(page)
+    assert erreurs == []
+    page.close()
+
+
+def test_connexion_une_fiche_par_service_sans_treemich(navigateur, adresse):
+    page, erreurs = ouvrir(navigateur, adresse, "pc", "connexion", tolere=("Failed to load resource", "409"))
+    for nom in ("L'Anneau", "Gramps Web", "carnet", "Immich"):
+        page.locator("[id^=tuile-]").filter(has_text=nom).first.wait_for()
+    assert page.locator("[id^=tuile-]").count() == 4
+    assert "Treemich" not in page.locator("main").inner_text()
+    page.locator("#tuile-carnet").click()
+    page.get_by_role("form", name="Réglage : carnet").wait_for()
     sans_debordement(page)
     assert erreurs == []
     page.close()
@@ -213,7 +226,8 @@ def test_fiche_liens_ajout_et_suppression(navigateur, adresse, taille):
     page.get_by_role("heading", name="Armand ORME").wait_for()
     page.get_by_role("link", name="Camille ORME").first.wait_for()
     page.get_by_role("button", name="Supprimer…").click()
-    page.get_by_text("Pour confirmer, tape « Armand ORME »").wait_for()
+    page.get_by_role("button", name="Supprimer", exact=True).wait_for()          # appui maintenu (BoutonMaintenu), plus de nom à retaper
+    assert page.get_by_label("Pour confirmer").count() == 0
     page.get_by_role("button", name="Garder").click()
     page.get_by_role("button", name="Modifier la fiche").click()
     page.get_by_role("button", name="Mariage").click()
@@ -248,12 +262,12 @@ def test_090_brouillon_enregistre_d_un_coup_puis_annule(navigateur, adresse, tai
     page.get_by_role("group", name="Nouveau parent").get_by_label("Prénoms", exact=True).fill("René")
     page.get_by_text("3 changements").wait_for()
     sans_debordement(page)
-    avant = len(main._atelier().journal.liste())
+    avant = len(main._atelier().registre.liste())
     page.get_by_role("region", name="Enregistrer la fiche").get_by_role("button", name="Enregistrer").click()
     page.get_by_text("Jade IF", exact=True).wait_for()
     page.get_by_text("Basile IF", exact=True).wait_for()
     page.get_by_text("René", exact=True).wait_for()
-    assert len(main._atelier().journal.liste()) == avant + 1
+    assert len(main._atelier().registre.liste()) == avant + 1
     page.get_by_role("status").get_by_role("button", name="Annuler").click()
     page.get_by_text("Annulé : Fiche de Olga CYPRÈS").wait_for()
     page.get_by_text("Jade IF", exact=True).wait_for(state="detached")
@@ -272,12 +286,15 @@ def test_090_refus_garde_le_brouillon_et_quitter_demande(navigateur, adresse):
     page.get_by_role("region", name="Enregistrer la fiche").get_by_role("button", name="Enregistrer").click()
     page.get_by_text("le brouillon est gardé").wait_for()
     assert ligne.get_by_label("Prénoms", exact=True).input_value() == "Paul"
-    page.once("dialog", lambda d: d.dismiss())                         # « Abandonner ? » → Non : on reste
-    page.get_by_role("link", name="← Personnes").click()
-    page.wait_for_timeout(300)
+    page.on("dialog", lambda d: erreurs.append("fenêtre du navigateur : " + d.message))    # 0.11.0 : plus de confirm()
+    page.get_by_role("link", name="← Personnes").click()                 # « Abandonner ? » dans la page → Rester : on reste
+    question = page.get_by_role("alertdialog", name="Changements non enregistrés")
+    question.wait_for()
+    question.get_by_role("button", name="Rester").click()
+    question.wait_for(state="detached")
     assert "personne/po" in page.url and ligne.get_by_label("Prénoms", exact=True).input_value() == "Paul"
-    page.once("dialog", lambda d: d.accept())                          # → Oui : on part, rien n'est écrit
-    page.get_by_role("link", name="← Personnes").click()
+    page.get_by_role("link", name="← Personnes").click()                 # → Abandonner : on part, rien n'est écrit
+    page.get_by_role("alertdialog", name="Changements non enregistrés").get_by_role("button", name="Abandonner").click()
     page.get_by_role("region", name="Modifiées récemment").wait_for()
     assert all("409" in e for e in erreurs)                           # le refus attendu, rien d'autre
     page.close()
@@ -289,7 +306,7 @@ def test_geste_puis_annuler_depuis_le_bandeau(navigateur, adresse):
     page.get_by_role("button", name="Modifier la fiche").click()
     page.get_by_role("button", name="parent", exact=True).click()
     ligne = page.get_by_role("group", name="Nouveau parent")
-    ligne.get_by_role("tab", name="Déjà dans l'arbre").click()
+    ligne.get_by_role("button", name="Déjà dans l'arbre").click()
     ligne.get_by_placeholder("Prénom, nom, année…").fill("olga")
     ligne.get_by_role("button", name="Olga CYPRÈS").click()
     page.get_by_role("region", name="Enregistrer la fiche").get_by_role("button", name="Enregistrer").click()
@@ -327,8 +344,12 @@ def test_040_a_traiter(navigateur, adresse, taille):
         memoire.modifier_a_cote("Person", "pd", primary_name={"_class": "Name", "first_name": "Denis Gaspard Orme",
                                                                "nick": "", "surname_list": []})
     page, erreurs = ouvrir(navigateur, adresse, taille, "a-traiter")
+    page.locator("#noms").wait_for()
+    page.locator("#noms").click()
     page.get_by_role("region", name="Noms à séparer").wait_for()
     page.get_by_role("button", name="Laisser ainsi").first.wait_for()
+    assert page.locator("#visages").count() == 0 or int(page.locator("#visages .chiffre").inner_text()) > 0     # une tuile à 0 n'est pas affichée
+    assert page.locator("main").get_by_text("Rien à traiter.").count() == 0
     sans_debordement(page)
     assert erreurs == []
     page.close()
@@ -338,6 +359,7 @@ def test_050_doublon_fusionne_depuis_a_traiter(navigateur, adresse):
     from app import main
     main._atelier().creer({"prenoms": "Olga", "nom": "cyprès"})
     page, erreurs = ouvrir(navigateur, adresse, "iphone", "a-traiter")
+    page.locator("#doublons").click()
     page.get_by_role("region", name="Doublons probables").wait_for()
     page.get_by_role("button", name="Garder plutôt l'autre").first.click()
     page.get_by_role("button", name="Fusionner…").first.click()
@@ -423,15 +445,70 @@ def test_080_ouvert_sur_une_tuile(navigateur, adresse):
     main._atelier().creer({"prenoms": "Olga", "nom": "cyprès"})
     page, erreurs = ouvrir(navigateur, adresse, "iphone", "a-traiter?tuile=doublons")
     page.get_by_role("region", name="Doublons probables").wait_for()
-    page.locator("#doublons.tuile-visee").wait_for()
+    page.locator("#doublons.tuile-visee").wait_for()          # la tuile du contrat 4 (id « doublons »)
     sans_debordement(page)
     assert erreurs == []
     page.close()
 
 
-def test_081_groupes_de_carnet_dans_reglages(navigateur, adresse):
-    page, erreurs = ouvrir(navigateur, adresse, "iphone", "reglages", tolere=("409",))
-    page.get_by_text("Groupes de carnet dans « À traiter »").wait_for()
+def test_081_groupes_de_carnet_sur_la_fiche_carnet(navigateur, adresse):
+    page, erreurs = ouvrir(navigateur, adresse, "iphone", "connexion", tolere=("409", "Failed to load resource"))
+    page.locator("#tuile-carnet").click()
+    page.get_by_role("form", name="Réglage : carnet").wait_for()
     sans_debordement(page)
     assert erreurs == []
     page.close()
+
+
+def test_a_traiter_rien_quand_tout_est_a_zero(navigateur, adresse):
+    """« Rien à traiter. », sans bouton ni tuile (les listes sont simulées vides côté serveur)."""
+    from app import main
+    vide = {"noms": [], "liens": [], "doublons": [], "incoherences": [], "desaccords": [], "visages": [], "contacts": [],
+            "donnees": [], "erreurs": {}, "total": 0}
+    vrai = main._calcul_a_traiter
+    main._calcul_a_traiter = lambda: vide
+    try:
+        page, erreurs = ouvrir(navigateur, adresse, "iphone", "a-traiter", tolere=VIGNETTES)
+        page.get_by_text("Rien à traiter.").wait_for()
+        assert page.locator("main button").count() == 0
+        sans_debordement(page)
+        assert erreurs == []
+        page.close()
+    finally:
+        main._calcul_a_traiter = vrai
+        main.A_TRAITER.oublier()
+
+
+def test_dossier_de_donnees_refuse_alerte_dans_a_traiter(navigateur, adresse):
+    from app import main
+    main.ETAT["donnees_ecriture"] = False
+    main.A_TRAITER.oublier()
+    try:
+        page, erreurs = ouvrir(navigateur, adresse, "iphone", "a-traiter?tuile=donnees", tolere=VIGNETTES)
+        page.get_by_role("region", name="Dossier de données").wait_for()
+        page.get_by_text("refuse l'écriture", exact=False).first.wait_for()
+        page.close()
+    finally:
+        main.ETAT["donnees_ecriture"] = True
+        main.A_TRAITER.oublier()
+
+
+def test_r1_un_ecran_d_une_autre_version_se_recharge_une_seule_fois(navigateur, adresse):
+    """Le serveur annonce une version que l'interface ne porte pas : rechargement, une seule fois (jamais de boucle)."""
+    from app import main
+    vraie = main.__version__
+    main.__version__ = "9.9.9"
+    try:
+        page = navigateur.new_page(viewport=TAILLES["pc"])
+        chargements = []
+        page.on("load", lambda: chargements.append(1))
+        page.goto(adresse + "/#/arbre")
+        page.fill("#mot-de-passe", MDP)
+        page.click("button[type=submit]")
+        page.wait_for_function("performance.getEntriesByType('navigation')[0].type === 'reload'")
+        page.get_by_role("heading", level=1).wait_for()
+        page.wait_for_timeout(500)
+        assert len(chargements) == 2
+        page.close()
+    finally:
+        main.__version__ = vraie

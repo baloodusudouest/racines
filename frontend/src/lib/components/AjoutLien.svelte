@@ -69,7 +69,7 @@
   </div>
 
   {#if choix}
-    <p class="text-sm">{choix.question}</p>
+    <p class="text-secondaire">{choix.question}</p>
     <div class="flex flex-col gap-2">
       {#each choix.options as o}
         <Button variant="outline" class="h-auto min-h-11 justify-start whitespace-normal py-2 text-left" disabled={attente} onclick={() => envoyer(o.valeur)}>
@@ -78,25 +78,25 @@
       {/each}
     </div>
   {:else}
-    <div class="flex gap-1 rounded-lg bg-secondary p-1 text-sm" role="tablist" aria-label="Personne à relier">
-      <button role="tab" aria-selected={mode === 'existante'} class="h-9 flex-1 rounded-md aria-selected:bg-background" onclick={() => (mode = 'existante')}>Déjà dans l'arbre</button>
-      <button role="tab" aria-selected={mode === 'nouvelle'} class="h-9 flex-1 rounded-md aria-selected:bg-background" onclick={() => (mode = 'nouvelle')}>Nouvelle personne</button>
+    <div class="flex gap-2" role="group" aria-label="Personne à relier">
+      <Button variant={mode === 'existante' ? 'default' : 'outline'} class="min-w-0 flex-1" aria-pressed={mode === 'existante'} onclick={() => (mode = 'existante')}>Déjà dans l'arbre</Button>
+      <Button variant={mode === 'nouvelle' ? 'default' : 'outline'} class="min-w-0 flex-1" aria-pressed={mode === 'nouvelle'} onclick={() => (mode = 'nouvelle')}>Nouvelle personne</Button>
     </div>
     {#if mode === 'existante'}
-      <label class="flex flex-col gap-1.5 text-sm">
+      <label class="flex flex-col gap-1.5 text-secondaire">
         Rechercher
         <input type="search" bind:value={q} placeholder="Prénom, nom, année…" autocomplete="off"
-               class="h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring" />
+               class="h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-courant outline-none focus:border-ring" />
       </label>
       {#if resultats.length}
         <ul class="flex flex-col divide-y rounded-lg border" aria-label="Résultats">
           {#each resultats as p}
             <li>
-              <button class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left text-sm aria-pressed:bg-secondary"
+              <Button variant="ghost" class="h-auto min-h-11 w-full min-w-0 justify-between gap-2 rounded-none border-transparent px-3 py-2 text-left aria-pressed:bg-secondary"
                       aria-pressed={cible?.poignee === p.poignee} onclick={() => (cible = p)}>
                 <span class="min-w-0 truncate">{p.nom}</span>
                 <span class="shrink-0 text-muted-foreground">{p.naissance}</span>
-              </button>
+              </Button>
             </li>
           {/each}
         </ul>
@@ -106,8 +106,8 @@
     {/if}
     <div class="flex flex-wrap items-center gap-2">
       <Button onclick={() => envoyer()} disabled={attente}>{attente ? 'Écriture…' : 'Relier'}</Button>
-      {#if mode === 'existante' && cible}<span class="text-sm text-muted-foreground">{cible.nom}</span>{/if}
+      {#if mode === 'existante' && cible}<span class="text-secondaire text-muted-foreground">{cible.nom}</span>{/if}
     </div>
   {/if}
-  {#if erreur}<p class="text-sm text-destructive" role="alert">{erreur}</p>{/if}
+  {#if erreur}<p class="text-secondaire text-destructive" role="alert">{erreur}</p>{/if}
 </div>

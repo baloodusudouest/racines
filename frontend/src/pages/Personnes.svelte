@@ -72,12 +72,9 @@
 </script>
 
 <header class="mb-5 flex flex-wrap items-end justify-between gap-3">
-  <div>
-    <p class="etiquette">Racines</p>
-    <h1 class="titre">Personnes</h1>
-  </div>
+  <h1 class="titre">Personnes</h1>
   {#if !ajout}
-    <Button size="lg" class="h-11 px-4" onclick={ouvrirAjout} disabled={lectureSeule}>
+    <Button size="lg" onclick={ouvrirAjout} disabled={lectureSeule}>
       <Plus aria-hidden="true" /> Ajouter une personne
     </Button>
   {/if}
@@ -85,20 +82,20 @@
 
 {#if ajout}
   <form class="mb-6 flex min-w-0 flex-col gap-4 rounded-2xl border bg-card p-4 md:p-5" onsubmit={creer} aria-label="Nouvelle personne">
-    <h2 class="text-lg font-semibold">Nouvelle personne</h2>
+    <h2 class="text-intertitre font-semibold">Nouvelle personne</h2>
     <FormPersonne bind:valeurs={nouvelle} {erreurs} {lieux} />
     <div class="flex flex-wrap items-center gap-2">
       <Button type="submit" disabled={attente}>{attente ? 'Écriture…' : 'Ajouter à l\'arbre'}</Button>
       <Button variant="outline" type="button" onclick={() => (ajout = false)}>Fermer</Button>
-      {#if erreurAjout}<p class="text-sm text-destructive" role="alert">{erreurAjout}</p>{/if}
+      {#if erreurAjout}<p class="text-secondaire text-destructive" role="alert">{erreurAjout}</p>{/if}
     </div>
   </form>
 {/if}
 
-<label class="mb-5 flex flex-col gap-1.5 text-sm">
+<label class="mb-5 flex flex-col gap-1.5 text-secondaire">
   <span class="sr-only">Rechercher</span>
   <input type="search" bind:value={q} placeholder="Rechercher : prénom, nom, surnom, année…" autocomplete="off"
-         class="h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring" />
+         class="h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-courant outline-none focus:border-ring" />
 </label>
 
 {#if erreur}
@@ -114,7 +111,7 @@
           <li>
             <a href={'#/personne/' + p.poignee} class="flex min-h-14 min-w-0 flex-col justify-center rounded-xl border bg-card px-4 py-2 hover:border-ring">
               <span class="truncate font-medium">{p.nom}</span>
-              <span class="truncate text-sm text-muted-foreground">{annees(p)}</span>
+              <span class="truncate text-secondaire text-muted-foreground">{annees(p)}</span>
             </a>
           </li>
         {/each}
@@ -133,7 +130,7 @@
           <li>
             <a href={'#/personne/' + p.poignee} class="flex min-h-12 min-w-0 items-center justify-between gap-3 px-4 py-2 hover:bg-secondary/60">
               <span class="min-w-0 truncate">{p.nom}</span>
-              <span class="shrink-0 text-sm tabular-nums text-muted-foreground">{annees(p)}</span>
+              <span class="shrink-0 text-secondaire tabular-nums text-muted-foreground">{annees(p)}</span>
             </a>
           </li>
         {/each}

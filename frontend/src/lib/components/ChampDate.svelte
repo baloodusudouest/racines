@@ -34,6 +34,6 @@
     type="text"
     bind:value
     autocomplete="off"
-    class="h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring"
+    class="h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-courant outline-none focus:border-ring"
   />
 </Champ>

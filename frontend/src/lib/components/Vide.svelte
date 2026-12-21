@@ -17,13 +17,13 @@
   )}
 >
   {@render children?.()}
-  <p class="max-w-prose text-base">{titre}</p>
-  {#if texte}<p class="max-w-prose text-sm text-muted-foreground">{texte}</p>{/if}
+  <p class="max-w-prose text-courant">{titre}</p>
+  {#if texte}<p class="max-w-prose text-secondaire text-muted-foreground">{texte}</p>{/if}
   {#if action}
     {#if action.href}
-      <Button href={action.href} size="lg" class="h-11 px-4">{action.libelle}</Button>
+      <Button href={action.href} size="lg">{action.libelle}</Button>
     {:else}
-      <Button onclick={action.onclick} size="lg" class="h-11 px-4">{action.libelle}</Button>
+      <Button onclick={action.onclick} size="lg">{action.libelle}</Button>
     {/if}
   {/if}
 </div>

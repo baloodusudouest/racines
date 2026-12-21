@@ -194,10 +194,8 @@ def test_lecture_seule_du_client():
 
 # ------------------------------------------------------------ 0.1.1 : essais des fiches Connexion, avec les comptes
 
-def test_essais_connexion_avec_les_comptes():
+def test_essai_connexion_gramps_avec_le_compte():
     from app.bascule import essais
-    ok, message = essais.essai_treemich(lecteur(FauxTreemich()))
-    assert ok and "accepté" in message
     ok, message = essais.essai_gramps(client_gramps(FauxGramps()))
     assert ok and "API 3.27.0" in message and "0 personne" in message
 

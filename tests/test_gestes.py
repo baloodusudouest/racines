@@ -5,9 +5,11 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from tests.aides_journal import annuler_ligne
+
 from app.arbre import dates
 from app.arbre.gestes import Atelier, Choix, LectureSeule, Refus
-from app.arbre.journal import Journal
+from app.arbre.transactions import Transactions
 from app.arbre.modele import Arbre
 from app.bascule.gramps import Gramps
 from tests.faux_gramps import GrampsMemoire, arbre_depart
@@ -26,7 +28,7 @@ def client(mem):
 
 @pytest.fixture()
 def atelier(mem, tmp_path):
-    return Atelier(client(mem), Journal(tmp_path / "journal.sqlite"))
+    return Atelier(client(mem), Transactions(tmp_path / "journal.sqlite"))
 
 
 def arbre(mem) -> Arbre:
@@ -269,7 +271,7 @@ def test_annuler_chaque_geste_revient_au_depart(atelier, mem):
     for g in reversed(gestes):
         atelier.annuler(g["geste"])
     assert mem.instantane() == depart
-    assert all(x["etat"] == "annulé" for x in atelier.journal.liste())
+    assert all(x["etat"] == "annulé" for x in atelier.registre.liste())
 
 
 def test_annuler_refuse_si_l_objet_a_change(atelier, mem):
@@ -279,7 +281,7 @@ def test_annuler_refuse_si_l_objet_a_change(atelier, mem):
     with pytest.raises(Refus, match="modifiée depuis"):
         atelier.annuler(g["geste"])
     assert mem.instantane() == avant                         # rien n'a bougé : tout ou rien
-    assert atelier.journal.lire(g["geste"])["etat"] == "fait"
+    assert atelier.registre.lire(g["geste"])["etat"] == "fait"
     with pytest.raises(Refus, match="déjà annulé"):
         g2 = atelier.creer({"prenoms": "Zoé"})
         atelier.annuler(g2["geste"])
@@ -292,7 +294,7 @@ def test_geste_rate_au_milieu_est_defait(atelier, mem):
     with pytest.raises(Refus, match="Rien n'a été gardé"):
         atelier.lier("ph", "parent", nouvelle={"prenoms": "Ivan", "nom": "FRÊNE"})
     assert mem.instantane() == avant
-    assert atelier.journal.liste() == []
+    assert atelier.registre.liste() == []
 
 
 def test_412_recalcule_une_fois(atelier, mem, monkeypatch):
@@ -327,7 +329,7 @@ def test_put_etag_faible_controle_par_la_transaction(atelier, mem, monkeypatch):
 
 # ------------------------------------------------------------------ lecture seule
 def test_lecture_seule_n_appelle_aucune_ecriture(mem, tmp_path):
-    a = Atelier(client(mem), Journal(tmp_path / "j.sqlite"), lecture_seule=True)
+    a = Atelier(client(mem), Transactions(tmp_path / "j.sqlite"), lecture_seule=True)
     for geste in (lambda: a.creer({"prenoms": "Zoé"}), lambda: a.lier("ph", "parent", cible="pa"),
                   lambda: a.delier("pc", "parent", "pa"), lambda: a.supprimer("ph", "Hugo FRÊNE"),
                   lambda: a.annuler(1)):
@@ -346,7 +348,7 @@ def api(mem, tmp_path):
     main.ETAT.clear()
     main._oublier_lus()                  # 0.8.0 : listes de carnet et d'Immich gardées 60 s : pas d'un test à l'autre
     main.ETAT["cfg"] = Config(password="mot-de-passe-de-test", data=tmp_path, static=tmp_path,
-                              attente_connexion=False)
+                              attente_connexion=False, synchrone=True)
     main.ETAT["fabrique_gramps"] = lambda: client(mem)
     with TestClient(main.app) as c:
         c.post("/api/connexion", json={"mot_de_passe": "mot-de-passe-de-test"})
@@ -360,9 +362,9 @@ def test_api_liste_recherche_fiche_et_geste(api, mem):
     assert api.get("/api/personnes/pc").json()["parents"]
     c = api.post("/api/personnes/ph/liens", json={"type": "parent", "cible": "pa"}).json()
     assert c["fiche"]["nom"] == "Hugo FRÊNE" and c["geste"]
-    j = api.get("/api/journal").json()["gestes"]
-    assert j[0]["libelle"].startswith("Hugo FRÊNE : ajout d'un parent")
-    assert api.post(f"/api/journal/{c['geste']}/annuler").status_code == 200
+    j = api.get("/api/journal").json()["lignes"]
+    assert j[0]["phrase"].startswith("Hugo FRÊNE : ajout d'un parent") and j[0]["id"] == c["ligne"] and j[0]["annulable"]
+    assert annuler_ligne(api, c['ligne']).status_code == 200
     choix = api.post("/api/personnes/pa/liens", json={"type": "enfant", "nouvelle": {"prenoms": "X"}})
     assert choix.status_code == 200 and "choix" not in choix.json()
     assert api.get("/api/dates", params={"texte": "vers 1920"}).json() == {"ok": True, "compris": "vers 1920",
@@ -645,7 +647,7 @@ def test_053_erreur_imprevue_defait_le_geste(atelier, mem, monkeypatch):
     monkeypatch.setattr(atelier, "_nettoyer", boum)
     with pytest.raises(KeyError):
         atelier.delier("ph", "parent", "pg")
-    assert mem.instantane() == avant and atelier.journal.liste() == []
+    assert mem.instantane() == avant and atelier.registre.liste() == []
     monkeypatch.setattr(atelier, "_nettoyer", vrai)
 
 
@@ -692,7 +694,7 @@ def test_053_dates_et_demi_sur_soi_meme(atelier):
 
 def test_053_restauration_perime_le_journal(atelier, tmp_path):
     g = atelier.creer({"prenoms": "Zoé"})
-    atelier.journal.perimer()
+    atelier.registre.perimer()
     with pytest.raises(Refus, match="restauration"):
         atelier.annuler(g["geste"])
 

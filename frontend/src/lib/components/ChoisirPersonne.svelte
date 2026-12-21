@@ -22,22 +22,22 @@
 </script>
 
 <div class="flex min-w-0 flex-col gap-2 rounded-lg bg-secondary/60 p-3">
-  <label class="flex flex-col gap-1.5 text-sm">
+  <label class="flex flex-col gap-1.5 text-secondaire">
     Chercher la fiche
     <input type="search" bind:value={q} placeholder="Prénom, nom, année…" autocomplete="off"
-           class="h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring" />
+           class="h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-courant outline-none focus:border-ring" />
   </label>
   {#if trouvees.length}
     <ul class="flex flex-col divide-y rounded-lg border bg-card" aria-label="Fiches trouvées">
       {#each trouvees as p (p.poignee)}
         <li>
-          <button class="flex min-h-11 w-full min-w-0 items-center justify-between gap-2 px-3 py-2 text-left text-sm"
+          <Button variant="ghost" class="h-auto min-h-11 w-full min-w-0 justify-between gap-2 rounded-none border-transparent px-3 py-2 text-left"
                   aria-label={libelle + ' : ' + p.nom} onclick={() => onchoisir?.(p)}>
             <span class="min-w-0 truncate">{p.nom}</span><span class="shrink-0 text-muted-foreground">{p.naissance}</span>
-          </button>
+          </Button>
         </li>
       {/each}
     </ul>
   {/if}
-  <div><Button variant="ghost" class="h-10" onclick={onfermer}>Fermer</Button></div>
+  <div><Button variant="ghost" onclick={onfermer}>Fermer</Button></div>
 </div>

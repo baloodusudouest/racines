@@ -7,7 +7,7 @@
 
   let { valeurs = $bindable(), erreurs = {}, complet = true, lieux = [] } = $props()
   const uid = $props.id()
-  const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-base outline-none focus:border-ring'
+  const classe = 'h-11 min-w-0 rounded-lg border border-input bg-transparent px-3 text-courant outline-none focus:border-ring'
 </script>
 
 <div class="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -35,7 +35,7 @@
     <input type="text" bind:value={valeurs.naissance.lieu} list={'lieux-' + uid} autocomplete="off" class={classe} />
   </Champ>
   {#if complet}
-    <label class="flex min-h-11 items-center gap-2 text-sm sm:col-span-2">
+    <label class="flex min-h-11 items-center gap-2 text-secondaire sm:col-span-2">
       <input type="checkbox" bind:checked={valeurs.deces.decede} class="size-5 accent-[var(--app)]" />
       Décédé(e)
     </label>

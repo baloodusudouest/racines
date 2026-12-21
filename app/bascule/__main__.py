@@ -237,10 +237,19 @@ def _perimer_journal(data: Path) -> None:
     écartées restent (leurs clés sont des poignées, gardées par la sauvegarde)."""
     chemin = data / "journal.sqlite"
     if chemin.exists():
-        from ..arbre.journal import Journal
-        n = Journal(chemin).perimer()
+        from ..arbre.transactions import Transactions
+        registre = Transactions(chemin)
+        n = registre.perimer()
         if n:
             print(f"Journal des gestes : {n} geste(s) d'avant marqué(s) « périmé » (plus d'Annuler).")
+        # 0.11.0 : leurs lignes du Journal commun deviennent non annulables aussitôt (sinon elles attendraient le prochain démarrage)
+        base = data / "journal.db"
+        if base.exists():
+            from ..arbre import gestes_au_journal as gj
+            from ..journal import Journal
+            m = gj.invalider_orphelines(registre, Journal(base))
+            if m:
+                print(f"Journal : {m} ligne(s) rendue(s) non annulable(s).")
 
 
 if __name__ == "__main__":

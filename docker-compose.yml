@@ -1,8 +1,10 @@
 # Racines et Gramps Web, à placer dans la stack homelab.yml (Portainer).
 # Les variables viennent des « Environment variables » de la stack (voir .env.example). Aucune vraie valeur ici.
 #
-# 0.1.0 (tranche 1) : Racines sert à basculer l'arbre de Treemich vers Gramps Web (commande `python -m app.bascule`
-# dans le conteneur) et montre l'essai et le rapport (écran « Bascule »). Gramps Web devient la base de l'arbre.
+# 0.1.0 (tranche 1) : Racines a servi à basculer l'arbre de Treemich vers Gramps Web (commande `python -m app.bascule`
+# dans le conteneur). 0.11.0 : Treemich sort de la stack et l'écran « Bascule » est retiré ; les variables RACINES_TREEMICH_*
+# ne sont plus posées ici (la commande `python -m app.bascule instantane` en a encore besoin : les ajouter seulement pour
+# la lancer). Gramps Web est la base de l'arbre.
 # Gramps Web : version FIXE (sa base change de forme aux mises à jour : jamais de mise à jour automatique), un seul
 # travailleur web et un seul travailleur Celery (processeur partagé du NAS). Réseau local seulement : 127.0.0.1 +
 # Tailscale Serve ; SECOURS_ECOUTE=0.0.0.0 l'ouvre aussi en local (dépannage).
@@ -20,10 +22,6 @@ services:
       - ANNEAU_CLE=${ANNEAU_CLE:-}                         # l'Anneau lit les fiches « Connexion » ; vide = porte fermée
       - MAISON_LECTURE_SEULE=${MAISON_LECTURE_SEULE:-}     # « oui » : aucune appli n'écrit hors de chez elle
       - RACINES_LECTURE_SEULE=${RACINES_LECTURE_SEULE:-}   # forçage pour Racines seule : « oui » ou « non » l'emporte
-      # Bascule (tranche 1) : Treemich lu, jamais écrit ; mêmes identifiants que ceux de carnet
-      - RACINES_TREEMICH_URL=http://treemich-api:4000
-      - RACINES_TREEMICH_EMAIL=${CARNET_TREEMICH_EMAIL:-}
-      - RACINES_TREEMICH_PASSWORD=${CARNET_TREEMICH_PASSWORD:-}
       # Gramps Web : compte « racines » (rôle Editor), créé à la main dans Gramps Web
       - RACINES_GRAMPS_URL=http://grampsweb:5000
       - RACINES_GRAMPS_UTILISATEUR=racines
@@ -34,7 +32,7 @@ services:
       - RACINES_CARNET_URL=${RACINES_CARNET_URL:-http://carnet:8096}   # 0.7.0 : carnet 3.20 (À traiter)
       - RACINES_CARNET_JETON=${RACINES_CARNET_JETON:-}     # 0.7.0 : jeton dédié, le même dans carnet ; vide : carnet non lu
     volumes:
-      - ${RACINES_DATA_DIR}:/data             # état de l'appli : sessions, reglages.json, bascule/ (instantanés bruts)
+      - ${RACINES_DATA_DIR}:/data             # état de l'appli : sessions, reglages.json, journal.db (Journal), journal.sqlite (gestes), sauvegardes/, bascule/ (instantanés bruts)
 
   grampsweb:
     image: ghcr.io/gramps-project/grampsweb:${GRAMPSWEB_VERSION:-26.11.3}

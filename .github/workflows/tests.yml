@@ -23,6 +23,9 @@ jobs:
       # Interface compilée et navigateur : tests d'écran (0.6.0)
       - run: cd frontend && npm ci && npx vite build
       - run: pip install -r requirements-dev.txt && python -m playwright install --with-deps chromium
+      # 0.11.0 (charte 0.17.0) : un seul composant de bouton, une seule échelle de texte ; code mort et imports inutiles
+      - run: python3 tools/controle_boutons.py
+      - run: python -m pyflakes app/*.py
       - run: python -m pytest -q
 
   interface:
@@ -34,4 +37,5 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      - run: python3 tools/controle_boutons.py
       - run: cd frontend && npm ci && npx vite build
