@@ -167,6 +167,9 @@ def test_reglages_par_blocs_et_lignes_d_etat(navigateur, adresse, donnees, taill
         "le": "2026-12-13T01:30:00+00:00", "fichier": "gramps-20261213-023000.gramps", "taille": 51234,
         "gardes": 3, "retires": [], "comparaison": {"equivalent": False, "ecarts": ["Lien parent absent"], "comptes": {}}}))
     page, erreurs = ouvrir(navigateur, adresse, taille, "reglages", tolere=VIGNETTES)
+    # attendre que les blocs soient lus (le CI lisait les titres avant la fin du chargement)
+    page.locator("main h2", has_text="Restaurer les réglages").first.wait_for()
+    page.locator("main h2", has_text="État").first.wait_for()
     titres = [t.strip() for t in page.locator("main h2").all_inner_texts()]
     assert titres.index("Restaurer les réglages") < titres.index("Journal") < titres.index("État")
     assert "Dossier de données" not in titres
