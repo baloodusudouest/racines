@@ -37,7 +37,7 @@ CLES_EVENEMENT = {"id", "eventType", "year", "month", "day", "personId", "create
 CLES_RELATION = {"id", "fromPersonId", "toPersonId", "type", "marriageAnniversaryDate", "divorceDate",
                  "createdAt", "updatedAt", "treeId", "familyId"}
 TYPES_LIEN = {"SPOUSE_OF", "PARENT_OF", "CHILD_OF", "SIBLING_OF"}
-TYPES_LAISSES = {"FRIEND_OF"}    # choix de Julien du 12/12/2026 : l'amitié reste dans Treemich, pas dans l'arbre
+TYPES_LAISSES = {"FRIEND_OF"}    # choix du propriétaire du 12/12/2026 : l'amitié reste dans Treemich, pas dans l'arbre
 
 # 0.1.2 : champs connus mais pas encore traduits ; tous vides sur le vrai Treemich (12/12/2026). Une valeur qui
 # apparaîtrait est listée « non repris » (jamais perdue en silence) : date « vers / avant », période, note, source…
@@ -116,7 +116,7 @@ def _lieu(e: dict) -> dict | None:
 
 
 def _couper(complet: str) -> tuple[str, str]:
-    """0.1.2 (choix de Julien) : « Léon ORME » → (Léon, ORME) quand la fin est en MAJUSCULES ;
+    """0.1.2 (choix du propriétaire) : « Léon ORME » → (Léon, ORME) quand la fin est en MAJUSCULES ;
     sinon (« Léon Orme ») rien n'est coupé et la personne reste « à vérifier »."""
     mots = complet.split()
     fin = len(mots)
@@ -211,7 +211,7 @@ def lire(instantane: dict) -> Arbre:
             parent, enfant = (de, vers) if t == "PARENT_OF" else (vers, de)
             arbre.parents.setdefault(enfant, set()).add(parent)
     if laisses:
-        arbre.ecarts.append(f"{len(laisses)} lien(s) d'amitié laissé(s) dans Treemich (choix de Julien du 12/12/2026).")
+        arbre.ecarts.append(f"{len(laisses)} lien(s) d'amitié laissé(s) dans Treemich (choix du propriétaire du 12/12/2026).")
     return arbre
 
 

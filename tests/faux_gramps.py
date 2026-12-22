@@ -345,7 +345,7 @@ class GrampsMemoire:
             return httpx.Response(200, json=txn)
         raise _Erreur(405, "Method not allowed")
 
-    # -------------------------------------------------------------- « Julien modifie dans Gramps Web »
+    # -------------------------------------------------------------- « le propriétaire modifie dans Gramps Web »
     def modifier_a_cote(self, classe: str, poignee: str, **champs) -> None:
         o = copy.deepcopy(self.objets[classe][poignee])
         o.update(champs)

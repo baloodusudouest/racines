@@ -28,7 +28,7 @@ class LectureSeule(ErreurGramps):
 
 
 class Perime(ErreurGramps):
-    """412 : l'objet a changé depuis sa lecture (Julien a écrit dans Gramps Web entre-temps)."""
+    """412 : l'objet a changé depuis sa lecture (le propriétaire a écrit dans Gramps Web entre-temps)."""
 
 
 class ObjetChange(ErreurGramps):

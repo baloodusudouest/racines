@@ -276,7 +276,7 @@ def test_annuler_chaque_geste_revient_au_depart(atelier, mem):
 
 def test_annuler_refuse_si_l_objet_a_change(atelier, mem):
     g = atelier.lier("pa", "conjoint", cible="po")
-    mem.modifier_a_cote("Person", "po", gender=2)            # Julien change Olga dans Gramps Web
+    mem.modifier_a_cote("Person", "po", gender=2)            # le propriétaire change Olga dans Gramps Web
     avant = mem.instantane()
     with pytest.raises(Refus, match="modifiée depuis"):
         atelier.annuler(g["geste"])
@@ -610,7 +610,7 @@ def test_051_sans_immich_question_sans_les_noms(atelier, mem):
 # ------------------------------------------------------------------ 0.5.2 : demi-frère par un parent
 def test_052_demi_frere_par_le_parent_commun(atelier, mem):
     """Camille (parents Armand + Berthe) et Hugo (mère Gaëlle) écrits frère et sœur sans parent commun ;
-    Julien dit : par Gaëlle."""
+    le propriétaire dit : par Gaëlle."""
     atelier.lier("pc", "frere", cible="ph", famille="nouvelle")
     f = fiche(mem, "pc")
     hugo = next(x for x in f["freres"] if x["nom"] == "Hugo FRÊNE")

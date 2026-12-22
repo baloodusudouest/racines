@@ -1,5 +1,13 @@
 # Journal des versions — Racines
 
+## 0.12.0 — 22 décembre 2026 (genre manquant, rattrapage du socle 0.18.1, copie de nuit)
+- **À traiter › Genre manquant** (demande du propriétaire) : une tuile avec le nombre de personnes dont Gramps ne connaît pas le genre. Ouverte, elle liste nom et dates connues ; « Femme » ou « Homme » écrit tout de suite (même geste que la fiche : ligne au Journal, Annuler), et la personne sort de la liste. « Je ne sais pas » la retire de la liste et du nombre sans rien écrire dans Gramps (choix gardé par Racines, annulable au Journal) ; un lien en bas de la liste retrouve les personnes laissées en inconnu pour leur poser un genre plus tard. Le nom ouvre la fiche. Rien n'est deviné d'après le prénom ; « Autre » compte comme un genre posé. Une personne sans prénom ni nom peut aussi recevoir son genre. En lecture seule, le bouton dit pourquoi. Le nombre entre dans le total d'À traiter, le même à l'écran et pour l'Anneau (tuile `genres` de `/api/maison/a-traiter`).
+- **Boutons à bascule** (socle 0.17.9) : choisi = plein, à la couleur de l'appli ; pas choisi = contour. La liste des résultats d'« Ajouter un lien » garde son style.
+- **Journal** : « Annuler » d'un geste qui a **créé** quelque chose dans l'arbre ou **posé un genre** qui manquait (l'annuler l'efface) demande un appui maintenu, y compris sur les lignes écrites avant cette version. Le bandeau « Annuler » juste après le geste ne change pas.
+- **Copie de nuit** à 00:50 (nouvelle) : `journal.db` et le registre des transactions `journal.sqlite`, dans `copies/` du dossier de données (`journal-derniere.db` et `journal-sqlite-derniere.db`).
+- Socle 0.18.1 : `maison.py`, `journal.py`, `services/`, `button.svelte`, `BoutonMaintenu.svelte`, `Journal.svelte`.
+- **Jamais essayé sur la vraie installation** : la tuile sur le vrai arbre, la copie de nuit sur le NAS, l'affichage sur PC et iPhone réels.
+
 ## 0.11.0 — 21 décembre 2026 (charte commune 0.17.0 : À traiter en tuiles, Journal commun, Bascule retirée)
 Racines passe à la charte commune 0.17.0 (revue des écrans du 20/12/2026, décisions de Julien). Rien ne change dans ce que Racines écrit dans Gramps Web, ni dans ce que lisent carnet, Sillage et l'Anneau : les routes `/health`, `/externe/sauvegarde`, `/api/maison/services` et `/api/maison/a-traiter` gardent leur forme (seule s'ajoute la tuile `donnees`, voir plus bas), et les corps envoyés à carnet (`/racines/contacts`, `groupes`, `liaison`, `deliaison`, `date`) sont les mêmes.
 

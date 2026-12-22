@@ -48,7 +48,7 @@ journal = logging.getLogger("racines")
 # le porte est lue sans lui : les clés inconnues sont ignorées). Aucune clé n'est renommée.
 REGLAGES_DEFAUTS = {
     "personne_depart": "",       # 0.6.0 : poignée Gramps de la personne au centre de l'arbre à l'ouverture
-    # 0.8.0 : groupes de carnet montrés dans « Contacts carnet hors de l'arbre » (choix de Julien : aucun au départ,
+    # 0.8.0 : groupes de carnet montrés dans « Contacts carnet hors de l'arbre » (choix du propriétaire : aucun au départ,
     # « Sans groupe » coché ; un groupe coché suffit ; les proches toujours). 0.11.0 : réglage du lien avec carnet, donc
     # sur la fiche « carnet » de Connexion (la clé ne change pas).
     "groupes_carnet": ["(sans groupe)"],
@@ -150,6 +150,12 @@ async def _rattraper_en_fond(registre, j) -> int:
         return 0
 
 
+def bases_a_copier(dossier: Path) -> list[Path]:
+    """Les bases de la copie de nuit : le Journal commun et le registre des transactions (moteur d'Annuler, et ce qui a été
+    écarté). Le socle 0.18.1 les copie en journal-derniere.db et journal-sqlite-derniere.db."""
+    return [dossier / "journal.db", dossier / "journal.sqlite"]
+
+
 @asynccontextmanager
 async def cycle(app: FastAPI):
     cfg = ETAT.get("cfg") or charger()
@@ -198,6 +204,8 @@ async def cycle(app: FastAPI):
         taches.append(reprise)
     if ETAT["journal"] is not None:
         taches.append(asyncio.create_task(ETAT["journal"].planifier_purge()))
+    # 0.12.0 : copie de nuit des deux bases (00:50, maison.HEURES_COPIE) dans <données>/copies
+    taches.append(asyncio.create_task(maison.planifier_copie(APPLI, bases_a_copier(cfg.data), cfg.data / "copies")))
     # 0.2.0 : sauvegarde de Gramps chaque nuit (02:30), si le compte de Racines est configuré
     taches.append(asyncio.create_task(sauvegarde.boucle(_gramps_ou_rien, cfg.data, noter=_noter_sauvegarde)))
     yield
@@ -486,7 +494,7 @@ async def _meme_origine_des_fiches(request: Request, appel):
 
 
 # 0.8.0 (contrat 4) : nombres « À traiter » lus par l'Anneau ; le MÊME calcul que l'écran (_calcul_a_traiter)
-TUILES_A_TRAITER = (("noms", "Noms à séparer"), ("liens", "Liens suggérés"), ("doublons", "Doublons probables"),
+TUILES_A_TRAITER = (("noms", "Noms à séparer"), ("genres", "Genre manquant"), ("liens", "Liens suggérés"), ("doublons", "Doublons probables"),
                     ("incoherences", "Incohérences"), ("desaccords", "Dates différentes de carnet"),
                     ("visages", "Visages hors de l'arbre"), ("contacts", "Contacts hors de l'arbre"),
                     (ID_TUILE_DONNEES, "Dossier de données"))
@@ -767,6 +775,11 @@ def _calcul_a_traiter() -> dict:
     arbre = _arbre()
     ecartees = _registre().ecartees()
     noms = [x for x in arbre.noms_a_separer() if x["cle"] not in ecartees]
+    # 0.12.0 : rien n'est deviné, le genre se choisit sur place ; « Je ne sais pas » range la personne à part (registre de
+    # Racines, rien dans Gramps). Un genre posé ensuite la retire des deux listes.
+    sans_genre = arbre.sans_genre()
+    genres = [x for x in sans_genre if x["cle"] not in ecartees]
+    genres_laisses = [x for x in sans_genre if x["cle"] in ecartees]
     liens = [s for s in arbre.suggestions() if s["cle"] not in ecartees]
     doublons = [d for d in arbre.doublons() if d["cle"] not in ecartees]       # 0.5.0
     # 0.7.0 (tranche 4) : incohérences ; visages Immich et contacts carnet hors de l'arbre ; dates différentes
@@ -799,8 +812,8 @@ def _calcul_a_traiter() -> dict:
     donnees = [] if ETAT.get("donnees_ecriture", True) else [{"cle": "donnees", "texte": "Le dossier de données refuse "
                "l'écriture : les gestes de Racines ne laisseraient plus de trace. Libère de la place ou rends le dossier à "
                "nouveau inscriptible, puis attends l'essai suivant (toutes les heures)."}]
-    total = len(noms) + len(liens) + len(doublons) + len(incoherences) + len(desaccords) + len(donnees)
-    return {"noms": noms, "liens": liens, "doublons": doublons, "incoherences": incoherences, "visages": visages,
+    total = len(noms) + len(genres) + len(liens) + len(doublons) + len(incoherences) + len(desaccords) + len(donnees)
+    return {"noms": noms, "genres": genres, "genres_laisses": genres_laisses, "liens": liens, "doublons": doublons, "incoherences": incoherences, "visages": visages,
             "contacts": contacts, "desaccords": desaccords, "donnees": donnees, "erreurs": erreurs, "total": total}
 
 

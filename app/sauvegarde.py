@@ -3,7 +3,7 @@
 - Chaque nuit à 02:30 (heure de Paris) et à la demande : export complet au format **Gramps XML** (`.gramps`, XML
   compressé) par `GET /api/exporters/gramps/file` (vivants et données privées compris), gardé dans
   <données>/sauvegardes/ pendant 30 jours (7 au moins). La copie hors NAS suit la sauvegarde du dossier Docker,
-  comme les autres applis (choix de Julien).
+  comme les autres applis (choix du propriétaire).
 - Chaque copie est **relue** (le XML est décodé ici, sans Gramps) et comparée à l'arbre en ligne avec les mêmes faits
   que la bascule : personnes, genres, liens Immich, naissances, décès, couples, liens parent → enfant, fratries.
   Le résultat est gardé dans sauvegardes/derniere.json ; 0.11.0 : l'écran « Bascule » est retiré, la ligne d'état « Sauvegarde de

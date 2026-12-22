@@ -1,5 +1,5 @@
 <script>
-  // Arbre (0.6.0, tranche 3) : arbre de travail centré sur une personne. Choix de Julien (13/12/2026) :
+  // Arbre (0.6.0, tranche 3) : arbre de travail centré sur une personne. Choix du propriétaire (13/12/2026) :
   // 2 générations au-dessus, 2 en dessous ; frères et sœurs (demi compris) et conjoints sur la ligne du centre ;
   // vignette Immich dans chaque case ; un toucher recentre, la fiche s'ouvre en un 2e geste ; appui long puis toucher
   // une autre personne pour les relier (type de lien demandé, question « dans quelle famille ? » s'il le faut).
@@ -263,7 +263,7 @@
                      preserveAspectRatio="xMidYMid slice" onerror={(e) => (e.currentTarget.style.visibility = "hidden")} />
             {/if}
           </g>
-          <!-- 0.6.1 (demande de Julien) : prénom et nom sur deux lignes ; nom complet au survol -->
+          <!-- 0.6.1 (demande du propriétaire) : prénom et nom sur deux lignes ; nom complet au survol -->
           <title>{c.nom}{c.vie ? ' — ' + c.vie : ''}</title>
           <text x={10 + 2 * R + 10} y={H / 2 - 12} font-size="13" fill="var(--foreground)">{court(c.prenoms || c.nom, 15)}</text>
           {#if c.prenoms && c.nom_famille}

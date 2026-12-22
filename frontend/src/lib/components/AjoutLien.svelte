@@ -93,7 +93,7 @@
           {#each resultats as p}
             <li>
               <Button variant="ghost" class="h-auto min-h-11 w-full min-w-0 justify-between gap-2 rounded-none border-transparent px-3 py-2 text-left aria-pressed:bg-secondary"
-                      aria-pressed={cible?.poignee === p.poignee} onclick={() => (cible = p)}>
+                      data-selection="propre" aria-pressed={cible?.poignee === p.poignee} onclick={() => (cible = p)}>
                 <span class="min-w-0 truncate">{p.nom}</span>
                 <span class="shrink-0 text-muted-foreground">{p.naissance}</span>
               </Button>

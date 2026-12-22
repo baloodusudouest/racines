@@ -27,7 +27,7 @@ ATTRIBUT_FUSION = "id fusionné"     # 0.5.0 : identifiant que carnet connaissai
 
 
 class Refus(Exception):
-    """Geste refusé avant toute écriture (ou défait en entier) : message pour Julien."""
+    """Geste refusé avant toute écriture (ou défait en entier) : message pour le propriétaire."""
 
     def __init__(self, message: str, champ: str | None = None):
         super().__init__(message)
@@ -35,7 +35,7 @@ class Refus(Exception):
 
 
 class Choix(Exception):
-    """Il faut que Julien choisisse (une famille) : rien n'a été écrit."""
+    """Il faut que le propriétaire choisisse (une famille) : rien n'a été écrit."""
 
     def __init__(self, question: str, options: list[dict]):
         super().__init__(question)
@@ -425,7 +425,8 @@ class Atelier:
         prenoms_final = (identite.get("prenoms", n0.get("first_name", "")) or "").strip()
         nom_final = (identite["nom"] or "").strip() if "nom" in identite else " ".join(
             s.get("surname", "") for s in n0.get("surname_list") or []).strip()
-        if not prenoms_final and not nom_final:
+        # 0.12.0 : contrôlé seulement si le geste touche au nom ; poser le genre d'une personne sans nom est permis
+        if ("prenoms" in identite or "nom" in identite) and not prenoms_final and not nom_final:
             raise Refus("Il faut au moins un prénom ou un nom.", "prenoms")
 
         def changer_personne(o: dict) -> None:
@@ -590,9 +591,9 @@ class Atelier:
         raise Choix(question, self._options(arbre, familles, pour, libelle_nouvelle))
 
     # ---------------------------------------------------------------- fiche enregistrée d'un coup (0.9.0)
-    # Choix de Julien (18/12/2026) : « Modifier la fiche » met toute la fiche en brouillon (identité, mariages,
+    # Choix du propriétaire (18/12/2026) : « Modifier la fiche » met toute la fiche en brouillon (identité, mariages,
     # personnes ajoutées ou reliées, liens retirés) ; « Enregistrer » écrit tout en UN geste (un seul Annuler) ;
-    # « avec qui ? » proposé par ligne, Julien confirme. Règles et verdicts d'Ultron : docs/fiche-en-brouillon.md.
+    # « avec qui ? » proposé par ligne, le propriétaire confirme. Règles et verdicts d'Ultron : docs/fiche-en-brouillon.md.
     LIBELLES_NOUVELLE: ClassVar[dict[str, str]] = {"parent": "À part : seul parent nommé, sans l'autre", "enfant": "Sans autre parent",
                          "frere": "Sans parents écrits (famille de frères et sœurs à part)"}
     MAX_AJOUTS = 30
@@ -904,7 +905,7 @@ class Atelier:
 
     # ---------------------------------------------------------------- demi-frère par un parent (0.5.2)
     def demi(self, h: str, frere: str, parent: str) -> dict:
-        """Frère ou sœur écrit sans parent commun (fratrie venue de Treemich) : Julien dit par quel parent de l'autre.
+        """Frère ou sœur écrit sans parent commun (fratrie venue de Treemich) : le propriétaire dit par quel parent de l'autre.
         Ce parent devient aussi parent de h (famille à part, h garde ses autres parents), puis le lien de fratrie en
         double est retiré : la fiche montre « demi-frère par … »."""
         def calcul(arbre: Arbre, ex: Execution) -> str:
@@ -933,7 +934,7 @@ class Atelier:
     # ---------------------------------------------------------------- fusion (0.5.0)
     def _visage(self, ag: dict, ar: dict, choisi: str | None) -> str | None:
         """0.5.1 (vu le 13/12/2026 : fusion refusée, deux visages Immich différents, l'un n'existant plus dans Immich).
-        Les deux fiches ont chacune un lien Immich différent : le visage gardé. Choisi par Julien, ou seul encore connu
+        Les deux fiches ont chacune un lien Immich différent : le visage gardé. Choisi par le propriétaire, ou seul encore connu
         d'Immich ; sinon question (rien n'est écrit)."""
         a, b = ag.get("Immich"), ar.get("Immich")
         if not (a and b and a != b):
@@ -961,7 +962,7 @@ class Atelier:
                      {"valeur": b, "libelle": libelle(b, "fusionnée"), "immich": b}])
 
     def fusionner(self, garder: str, retirer: str, immich: str | None = None) -> dict:
-        """Deux fiches de la même personne → une seule (choix de Julien, 13/12/2026 : la plus complète, complétée par
+        """Deux fiches de la même personne → une seule (choix du propriétaire, 13/12/2026 : la plus complète, complétée par
         l'autre ; carnet suit la fusion). Racines fusionne lui-même, geste par geste, et non par la fusion de Gramps Web
         (`POST /people/<a>/merge/<b>` ne rend pas sa transaction : Annuler serait impossible) :
         1. familles où la fiche retirée est parent → la fiche gardée prend sa place ;

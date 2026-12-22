@@ -1,6 +1,6 @@
 """Dates tapées en français ↔ dates de Gramps (tranche 2).
 
-Formes comprises (choix de Julien, 13/12/2026) : « 12/03/1921 », « 12-03-1921 », « 12 mars 1921 », « 1er mars 1921 »,
+Formes comprises (choix du propriétaire, 13/12/2026) : « 12/03/1921 », « 12-03-1921 », « 12 mars 1921 », « 1er mars 1921 »,
 « mars 1921 », « 03/1921 », « 1921 », « vers 1920 », « env. 1920 », « avant 1950 », « après 1950 »,
 « entre 1920 et 1925 », « de 1920 à 1925 », « depuis 1920 »,
 « jusqu'à 1925 ». Un texte vide veut dire « pas de date ». Tout le reste est refusé : rien

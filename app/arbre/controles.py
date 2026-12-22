@@ -1,9 +1,9 @@
 """À traiter, tranche 4 (0.7.0) : incohérences de l'arbre, visages Immich et contacts carnet hors de l'arbre,
-dates différentes entre carnet et l'arbre. Règles : docs/tranche-4.md (cadrage de Julien du 13/12/2026).
+dates différentes entre carnet et l'arbre. Règles : docs/tranche-4.md (cadrage du propriétaire du 13/12/2026).
 
 Une date de l'arbre à qualificatif (vers, avant, entre…), estimée ou calculée, ou d'un autre calendrier, n'est jamais
 comparée ni écrasée (Ultron 9). Les liens d'adoption, de famille d'accueil ou de beaux-parents ne sont pas contrôlés
-(Ultron 8). Pas de contrôle d'âge maximal (choix de Julien du 13/12/2026 : il signalerait presque tous les ancêtres). Les comparaisons se font
+(Ultron 8). Pas de contrôle d'âge maximal (choix du propriétaire du 13/12/2026 : il signalerait presque tous les ancêtres). Les comparaisons se font
 sur la précision commune : une année seule ne contredit pas un jour précis de la même année. Chaque ligne a une clé
 qui contient les valeurs comparées : « écartée », elle revient si une valeur change.
 """
@@ -14,7 +14,7 @@ from datetime import date as _date
 from . import dates
 from .modele import Arbre, sans_accents, texte_type
 
-AGE_PARENT_MIN = 14        # choix de Julien : parent trop jeune sous 14 ans d'écart
+AGE_PARENT_MIN = 14        # choix du propriétaire : parent trop jeune sous 14 ans d'écart
 
 
 # ---------------------------------------------------------------- dates de l'arbre
@@ -138,7 +138,7 @@ SANS_GROUPE = "(sans groupe)"
 
 
 def groupe_montre(c: dict, groupes: set[str] | None) -> bool:
-    """0.8.0 (choix de Julien) : un contact est montré s'il est proche, si un de ses groupes est coché (un seul
+    """0.8.0 (choix du propriétaire) : un contact est montré s'il est proche, si un de ses groupes est coché (un seul
     suffit), ou s'il n'a aucun groupe et que « Sans groupe » est coché. groupes None : pas de filtre."""
     if groupes is None or c.get("proche"):
         return True

@@ -3,6 +3,17 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (22/12/2026) — 0.12.0 : genre manquant, socle 0.18.1, copie de nuit
+
+- **Fait** : tuile « Genre manquant » (`Arbre.sans_genre`, clé `genres` de `_calcul_a_traiter`, `pages/ATraiter.svelte`,
+  écriture par `PUT /api/personnes/{h}` `{genre}`) ; boutons à bascule du socle (`data-selection="propre"` dans `AjoutLien`) ;
+  appui maintenu au Journal quand le geste a créé un objet ou posé un genre manquant (colonne `ajoute` du registre, `transactions.efface` ; `marquer_a_maintenir`, une seule fois) ;
+  « Je ne sais pas » (clé écartée `genre|<poignée>`, liste `genres_laisses`) ; copie de nuit (`main.bases_a_copier`). Tests : `tests/test_012.py`, `tests/test_ecran.py`.
+- **Choix** : « Je ne sais pas » reste retenu même si un genre posé plus tard est annulé (la personne revient dans
+  « laissées en inconnu »).
+- **À faire côté coffre** (par Vision) : note Racines (version, tuile « Genre manquant », copie de nuit 00:50).
+- **Jamais essayé sur la vraie installation** : tuile sur le vrai arbre, copie de nuit sur le NAS, PC et iPhone réels.
+
 ## État (21/12/2026) — 0.11.0 : charte commune 0.17.0 (socle 0.17.8)
 
 - **Fait** : rail (À traiter en premier avec son nombre, Arbre, Personnes, Connexion, Réglages ; version en bas → changelog) ;
@@ -20,8 +31,7 @@ que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dan
   carnet), `/api/maison/a-traiter` (+ tuile `donnees`), corps envoyés à carnet, écritures dans Gramps.
 - **Hors lot, à faire** : la nouvelle vue de l'arbre (lignée ascendante, descendants directs, frères et sœurs, conjoints, sans cousins).
 - **À faire côté coffre / stack** (par Vision) : note Racines, flux Treemich → Racines (retiré), tuile, variables `RACINES_TREEMICH_*`
-  et `CARNET_TREEMICH_*` de la stack, `homelab.yml`. Copie de nuit des bases (`maison.HEURES_COPIE` ne connaît pas Racines) : à inscrire
-  dans le socle avant de brancher `maison.planifier_copie` sur `journal.db` et `journal.sqlite`.
+  et `CARNET_TREEMICH_*` de la stack, `homelab.yml`. (Copie de nuit : faite en 0.12.0.)
 - **Jamais essayé sur la vraie installation** : la reprise de l'ancien historique au Journal sur les vrais gestes, Annuler d'un geste
   sur le vrai Gramps Web depuis le Journal, l'alerte « Dossier de données », l'affichage sur PC et iPhone réels.
 

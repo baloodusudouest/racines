@@ -26,7 +26,7 @@
   let ouvert = $state('')           // id de la tuile dont la liste est ouverte
 
   // Les tuiles, dans l'ordre de l'Anneau (contrat 4) : [id, nom]
-  const TUILES = [['noms', 'Noms à séparer'], ['liens', 'Liens suggérés'], ['doublons', 'Doublons probables'],
+  const TUILES = [['noms', 'Noms à séparer'], ['genres', 'Genre manquant'], ['liens', 'Liens suggérés'], ['doublons', 'Doublons probables'],
                   ['incoherences', 'Incohérences'], ['desaccords', 'Dates différentes de carnet'],
                   ['visages', "Visages hors de l'arbre"], ['contacts', "Contacts hors de l'arbre"], ['donnees', 'Dossier de données']]
   const tuiles = $derived(donnees ? TUILES.filter(([id]) => (donnees[id]?.length ?? 0) > 0) : [])
@@ -80,6 +80,10 @@
 
   const separer = (n) => agir(n.cle, () => api.put('/api/personnes/' + n.poignee,
     { prenoms: saisies[n.cle].prenoms, nom: saisies[n.cle].nom_famille }))
+  // 0.12.0 : même geste que la fiche (PUT identité) ; 0 femme, 1 homme (valeurs de Gramps). Rien n'est deviné.
+  const GENRES = [[0, 'Femme'], [1, 'Homme']]
+  const poserGenre = (x, genre) => agir(x.cle, () => api.put('/api/personnes/' + x.poignee, { genre }))
+  const dates = (x) => [x.naissance && 'naissance ' + x.naissance, x.deces && 'décès ' + x.deces].filter(Boolean).join(' · ')
   const ecarter = (cle) => agir(cle, () => api.post('/api/suggestions/ecarter', { cle }))
   // 0.5.0 : doublons — garder la plus complète (proposée), ou l'autre ; fusion confirmée, annulable
   let inverses = $state({})         // clé → true : garder l'autre fiche
@@ -99,7 +103,8 @@
   let cherche = $state('')          // clé de la ligne où l'on cherche une fiche à relier
   let ajoutes = $state({})          // clé → { poignee, nom } : fiche créée, à relier sur place
   let ajoutType = $state({})        // clé → type de lien en cours d'ajout
-  let montres = $state({ visages: 20, contacts: 20 })
+  let montres = $state({ genres: 20, laisses: 20, visages: 20, contacts: 20 })
+  let voirLaisses = $state(false)
   const TYPES = [['parent', '+ parent'], ['enfant', '+ enfant'], ['conjoint', '+ conjoint'], ['frere', '+ frère ou sœur']]
 
   async function ajouter(cle, appel) {
@@ -129,6 +134,24 @@
   const classe = 'h-(--hauteur-bouton) min-w-0 rounded-lg border border-input bg-transparent px-3 text-courant outline-none focus:border-ring'
 </script>
 
+{#snippet ligneGenre(x, peutLaisser)}
+  <li class="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div class="min-w-0">
+      <a href={'#/personne/' + x.poignee} class="break-words font-medium hover:underline">{x.nom}</a>
+      {#if dates(x)}<p class="break-words text-secondaire text-muted-foreground">{dates(x)}</p>{/if}
+    </div>
+    <div class="flex shrink-0 flex-wrap items-start gap-2" role="group" aria-label={'Genre de ' + x.nom}>
+      {#each GENRES as [code, libelle]}
+        <Button variant="outline" class="min-w-24" disabled={enCours !== ''} attente={lectureSeule}
+                pourquoi="Lecture seule : rien n'est écrit dans Gramps." onclick={() => poserGenre(x, code)}>{libelle}</Button>
+      {/each}
+      {#if peutLaisser}
+        <Button variant="outline" disabled={enCours !== ''} onclick={() => ecarter(x.cle)}>Je ne sais pas</Button>
+      {/if}
+    </div>
+  </li>
+{/snippet}
+
 <AllerALaTuile pret={donnees !== null} />
 
 <header class="mb-5">
@@ -141,6 +164,7 @@
   <Attente forme="liste" nombre={5} libelle="Lecture de l'arbre…" />
 {:else if tuiles.length === 0}
   <Vide titre="Rien à traiter." ton="calme" />
+  {#if message}<p class="mt-4 rounded-xl border border-destructive/50 px-4 py-2 text-secondaire" role="alert">{message}</p>{/if}
 {:else}
   <div class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
     {#each tuiles as [id, nom] (id)}
@@ -184,6 +208,23 @@
           </li>
         {/each}
       </ul>
+    </section>
+  {/if}
+
+  {#if ouvert === 'genres'}
+    <section id="liste-genres" class="mb-6 flex min-w-0 flex-col gap-3" aria-labelledby="titre-genres">
+      <div>
+        <h2 id="titre-genres" class="text-intertitre font-semibold">Genre manquant</h2>
+        <p class="text-secondaire text-muted-foreground">Choisis le genre : il est écrit dans l'arbre tout de suite, et la personne sort de la liste. « Je ne sais pas » la range à part, sans rien écrire dans l'arbre. Rien n'est deviné d'après le prénom.</p>
+      </div>
+      <ul class="flex flex-col gap-2">
+        {#each donnees.genres.slice(0, montres.genres) as x (x.cle)}
+          {@render ligneGenre(x, true)}
+        {/each}
+      </ul>
+      {#if donnees.genres.length > montres.genres}
+        <div><Button variant="ghost" onclick={() => (montres = { ...montres, genres: montres.genres + 20 })}>Voir 20 de plus ({donnees.genres.length - montres.genres} restants)</Button></div>
+      {/if}
     </section>
   {/if}
 
@@ -380,4 +421,24 @@
       </section>
     {/if}
   {/each}
+{/if}
+
+<!-- 0.12.0 : les personnes rangées par « Je ne sais pas » : sous la liste « Genre manquant », ou seules quand elle est vide -->
+{#if !erreur && donnees?.genres_laisses?.length && (ouvert === 'genres' || !donnees.genres.length)}
+  <div class="mt-4 flex min-w-0 flex-col items-start gap-3">
+    <Button variant="link" class="h-auto min-h-(--hauteur-bouton) whitespace-normal px-0 text-left text-muted-foreground"
+            aria-expanded={voirLaisses} onclick={() => (voirLaisses = !voirLaisses)}>
+      {voirLaisses ? 'Masquer' : 'Voir'} {donnees.genres_laisses.length > 1 ? `les ${donnees.genres_laisses.length} laissées` : 'la personne laissée'} en inconnu
+    </Button>
+    {#if voirLaisses}
+      <ul class="flex w-full flex-col gap-2" aria-label="Laissées en inconnu">
+        {#each donnees.genres_laisses.slice(0, montres.laisses) as x (x.cle)}
+          {@render ligneGenre(x, false)}
+        {/each}
+      </ul>
+      {#if donnees.genres_laisses.length > montres.laisses}
+        <Button variant="ghost" onclick={() => (montres = { ...montres, laisses: montres.laisses + 20 })}>Voir 20 de plus ({donnees.genres_laisses.length - montres.laisses} restants)</Button>
+      {/if}
+    {/if}
+  </div>
 {/if}

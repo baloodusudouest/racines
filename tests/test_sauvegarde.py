@@ -150,8 +150,8 @@ def test_etat_de_tache_illisible_on_juge_sur_le_resultat(gramps_plein, tmp_path)
 def test_message_de_connexion_dit_quel_compte():
     def refuse(requete):
         return httpx.Response(403, json={"error": {"message": "Invalid username or password"}})
-    g = Gramps("http://g", "julien", "faux", transport=httpx.MockTransport(refuse))
-    with pytest.raises(ErreurGramps, match="« julien ».*Invalid username or password"):
+    g = Gramps("http://g", "jules", "faux", transport=httpx.MockTransport(refuse))
+    with pytest.raises(ErreurGramps, match="« jules ».*Invalid username or password"):
         g.est_vide()
 
 

@@ -209,7 +209,7 @@ def test_essai_gramps_mauvais_mot_de_passe():
         essais.essai_gramps(client_gramps(refuse))
 
 
-# ------------------------------------------------------------ 0.1.2 : champs vus sur le vrai Treemich, choix de Julien
+# ------------------------------------------------------------ 0.1.2 : champs vus sur le vrai Treemich, choix du propriétaire
 
 def test_nom_en_majuscules_coupe_sinon_a_verifier():
     from app.bascule.traduction import _couper

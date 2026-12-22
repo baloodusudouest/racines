@@ -155,7 +155,7 @@ class Arbre:
                         for q in self.parents_de_famille(g) if q in self.personnes]
                     freres.append({**self.resume(e), "famille": f["handle"],
                                    "par_les_parents": par_parents, "demi_par": "", "parents_possibles": candidats})
-        # 0.3.2 (choix de Julien) : demi-frères et sœurs montrés d'eux-mêmes — enfants d'une AUTRE famille d'un de
+        # 0.3.2 (choix du propriétaire) : demi-frères et sœurs montrés d'eux-mêmes — enfants d'une AUTRE famille d'un de
         # ses parents. Rien n'est écrit : le parent commun suffit.
         for f in self.familles_de_parents(h):
             for q in self.parents_de_famille(f):
@@ -206,7 +206,7 @@ class Arbre:
                 "immich": self.attributs(h).get("Immich") or ""}
 
     def autour(self, centre: str) -> dict:
-        """Arbre de travail centré sur une personne (choix de Julien, 13/12/2026) : 2 générations au-dessus,
+        """Arbre de travail centré sur une personne (choix du propriétaire, 13/12/2026) : 2 générations au-dessus,
         2 en dessous ; sur la ligne du centre, ses frères et sœurs (demi compris) à gauche, ses conjoints à droite.
         Positions calculées ici : rangs (−2…+2) et ordre dans le rang ; l'écran place les cases sur une grille.
         Familles rendues pour tracer les traits (parents → enfants, couples)."""
@@ -283,6 +283,17 @@ class Arbre:
                            "prenoms": " ".join(mots[:-1]), "nom_famille": mots[-1]})
         return sorted(sortie, key=lambda x: sans_accents(x["nom"]))
 
+    def sans_genre(self) -> list[dict]:
+        """0.12.0 (demande du propriétaire) : personnes dont Gramps ne connaît pas le genre (inconnu : 2). « Autre » (3) est un genre
+        posé. Rien n'est déduit du prénom."""
+        sortie = []
+        for h, p in self.personnes.items():
+            if p.get("gender", 2) in (0, 1, 3):
+                continue
+            r = self.resume(h)
+            sortie.append({"cle": f"genre|{h}", "poignee": h, "nom": r["nom"], "naissance": r["naissance"], "deces": r["deces"]})
+        return sorted(sortie, key=lambda x: (sans_accents(x["nom"]), x["poignee"]))
+
     def proches(self, a: str, b: str) -> bool:
         """Parent et enfant, ou conjoints, l'une de l'autre (dans une même famille)."""
         for f in self.familles.values():
@@ -304,7 +315,7 @@ class Arbre:
         return points
 
     def doublons(self) -> list[dict]:
-        """Paires probables (choix de Julien, 13/12/2026) : même nom, majuscules et accents ignorés — sauf si les deux
+        """Paires probables (choix du propriétaire, 13/12/2026) : même nom, majuscules et accents ignorés — sauf si les deux
         ont une année de naissance et qu'elles diffèrent — ou même lien Immich. La fiche proposée à garder est la plus
         complète."""
         par_nom: dict[str, list[str]] = {}

@@ -1,8 +1,8 @@
 <script>
   // 0.9.0 : une personne ajoutée dans la fiche en brouillon. Rien n'est écrit ici : la fiche envoie tout d'un coup.
-  // Nouvelle personne (prénoms, nom, genre, date de naissance — choix de Julien du 18/12/2026) ou personne déjà dans
+  // Nouvelle personne (prénoms, nom, genre, date de naissance — choix du propriétaire du 18/12/2026) ou personne déjà dans
   // l'arbre (recherche). « Avec qui ? » pour un parent, un enfant, un frère ou une sœur : les familles de l'arbre et
-  // les personnes du brouillon ; la fiche propose un choix, Julien confirme.
+  // les personnes du brouillon ; la fiche propose un choix, le propriétaire confirme.
   // `ligne` : { id, type, mode: 'nouvelle' | 'existante', nouvelle: {prenoms, nom, genre, naissance: {date}},
   //             cible: {poignee, nom} | null, avec }
   // `erreurs` : { prenoms, naissance, cible, avec } (champ « <id>.<champ> » rendu par le serveur).

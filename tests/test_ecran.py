@@ -355,6 +355,62 @@ def test_040_a_traiter(navigateur, adresse, taille):
     page.close()
 
 
+@pytest.mark.parametrize("taille", TAILLES)
+def test_012_genre_manquant_choisi_sur_place(navigateur, adresse, taille):
+    from app import main
+    r = main._atelier().creer({"prenoms": "Sacha", "nom": "SANSGENRE " + taille})
+    page, erreurs = ouvrir(navigateur, adresse, taille, "a-traiter?tuile=genres")
+    liste = page.get_by_role("region", name="Genre manquant")
+    ligne = liste.get_by_role("group", name="Genre de Sacha SANSGENRE " + taille)
+    ligne.wait_for()
+    sans_debordement(page)
+    ligne.get_by_role("button", name="Femme").click()
+    ligne.wait_for(state="detached")
+    assert main._arbre().fiche(r["poignee"])["genre_code"] == 0
+    assert erreurs == []
+    page.close()
+
+
+@pytest.mark.parametrize("taille", TAILLES)
+def test_012_je_ne_sais_pas_puis_retrouver(navigateur, adresse, taille):
+    from app import main
+    r = main._atelier().creer({"prenoms": "Sacha", "nom": "DOUTE " + taille})
+    page, erreurs = ouvrir(navigateur, adresse, taille, "a-traiter?tuile=genres")
+    nom = "Genre de Sacha DOUTE " + taille
+    ligne = page.get_by_role("region", name="Genre manquant").get_by_role("group", name=nom)
+    ligne.get_by_role("button", name="Je ne sais pas").click()
+    ligne.wait_for(state="detached")
+    page.get_by_role("button", name=re.compile(r"^Voir .* en inconnu$")).click()
+    laissee = page.get_by_role("list", name="Laissées en inconnu").get_by_role("group", name=nom)
+    laissee.wait_for()
+    assert laissee.get_by_role("button", name="Je ne sais pas").count() == 0
+    sans_debordement(page)
+    laissee.get_by_role("button", name="Homme").click()
+    laissee.wait_for(state="detached")
+    assert main._arbre().fiche(r["poignee"])["genre_code"] == 1
+    assert erreurs == []
+    page.close()
+
+
+def test_012_genre_manquant_en_lecture_seule_dit_pourquoi(navigateur, adresse):
+    import dataclasses
+
+    from app import main
+    main._atelier().creer({"prenoms": "Sacha", "nom": "LECTURE"})
+    avant = main.ETAT["cfg"]
+    main.ETAT["cfg"] = dataclasses.replace(avant, lecture_seule=True)
+    try:
+        page, erreurs = ouvrir(navigateur, adresse, "iphone", "a-traiter?tuile=genres")
+        ligne = page.get_by_role("group", name="Genre de Sacha LECTURE")
+        ligne.get_by_role("button", name="Homme").click(force=True)        # aria-disabled : le clic dit pourquoi
+        ligne.get_by_text("Lecture seule : rien n'est écrit dans Gramps.").wait_for()
+        sans_debordement(page)
+        assert erreurs == []
+        page.close()
+    finally:
+        main.ETAT["cfg"] = avant
+
+
 def test_050_doublon_fusionne_depuis_a_traiter(navigateur, adresse):
     from app import main
     main._atelier().creer({"prenoms": "Olga", "nom": "cyprès"})
@@ -463,7 +519,7 @@ def test_081_groupes_de_carnet_sur_la_fiche_carnet(navigateur, adresse):
 def test_a_traiter_rien_quand_tout_est_a_zero(navigateur, adresse):
     """« Rien à traiter. », sans bouton ni tuile (les listes sont simulées vides côté serveur)."""
     from app import main
-    vide = {"noms": [], "liens": [], "doublons": [], "incoherences": [], "desaccords": [], "visages": [], "contacts": [],
+    vide = {"noms": [], "genres": [], "liens": [], "doublons": [], "incoherences": [], "desaccords": [], "visages": [], "contacts": [],
             "donnees": [], "erreurs": {}, "total": 0}
     vrai = main._calcul_a_traiter
     main._calcul_a_traiter = lambda: vide

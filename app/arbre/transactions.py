@@ -20,6 +20,18 @@ from pathlib import Path
 FAIT, ANNULE, PARTIEL, PERIME = "fait", "annulé", "partiel", "périmé"
 
 
+def efface(transactions: list[dict]) -> bool:
+    """0.12.0 : annuler ce geste efface-t-il quelque chose ? Vrai s'il a créé un objet, ou posé le genre d'une personne qui
+    n'en avait pas (2 : inconnu chez Gramps). Noté une fois, à l'écriture du geste (colonne « ajoute »)."""
+    for t in transactions:
+        if t.get("type") == "add":
+            return True
+        ancien, neuf = t.get("old") or {}, t.get("new") or {}
+        if "gender" in ancien and ancien["gender"] == 2 and neuf.get("gender", 2) != 2:
+            return True
+    return False
+
+
 class Transactions:
     def __init__(self, chemin: Path):
         self.chemin = chemin
@@ -28,8 +40,15 @@ class Transactions:
             c.execute("""CREATE TABLE IF NOT EXISTS gestes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, quand TEXT NOT NULL, libelle TEXT NOT NULL,
                 personne TEXT NOT NULL DEFAULT '', transactions TEXT NOT NULL, etat TEXT NOT NULL,
-                annule_le TEXT NOT NULL DEFAULT '')""")
-            # 0.3.2 : suggestions écartées par Julien (« Non ») : ne reviennent plus
+                annule_le TEXT NOT NULL DEFAULT '', ajoute INTEGER NOT NULL DEFAULT 0)""")
+            # 0.12.0 : un registre d'avant n'a pas la colonne : ajoutée et remplie une seule fois, dans la même transaction
+            if "ajoute" not in {r["name"] for r in c.execute("PRAGMA table_info(gestes)")}:
+                c.execute("BEGIN IMMEDIATE")
+                c.execute("ALTER TABLE gestes ADD COLUMN ajoute INTEGER NOT NULL DEFAULT 0")
+                for r in c.execute("SELECT id, transactions FROM gestes").fetchall():
+                    if efface(json.loads(r["transactions"])):
+                        c.execute("UPDATE gestes SET ajoute = 1 WHERE id = ?", (r["id"],))
+            # 0.3.2 : suggestions écartées par le propriétaire (« Non ») : ne reviennent plus
             c.execute("CREATE TABLE IF NOT EXISTS suggestions_ecartees (cle TEXT PRIMARY KEY, quand TEXT NOT NULL)")
             # 0.7.0 : ce qu'un geste a fait HORS de Gramps (liaison posée dans carnet), à défaire avec lui
             c.execute("CREATE TABLE IF NOT EXISTS suites (geste INTEGER PRIMARY KEY, suite TEXT NOT NULL)")
@@ -41,9 +60,9 @@ class Transactions:
 
     def ajouter(self, libelle: str, personne: str, transactions: list[dict], etat: str = FAIT) -> int:
         with self._verrou, self._connexion() as c:
-            cur = c.execute("INSERT INTO gestes (quand, libelle, personne, transactions, etat) VALUES (?, ?, ?, ?, ?)",
+            cur = c.execute("INSERT INTO gestes (quand, libelle, personne, transactions, etat, ajoute) VALUES (?, ?, ?, ?, ?, ?)",
                             (datetime.now().astimezone().isoformat(timespec="seconds"), libelle, personne or "",
-                             json.dumps(transactions), etat))
+                             json.dumps(transactions), etat, int(efface(transactions))))
             return int(cur.lastrowid)
 
     def poser_suite(self, ident: int, suite: dict) -> None:

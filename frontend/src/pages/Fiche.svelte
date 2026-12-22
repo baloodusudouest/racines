@@ -2,7 +2,7 @@
   // Fiche d'une personne.
   // Lecture : identité, liens (parents, conjoints avec mariage et divorce, enfants, frères et sœurs), suggestions,
   // « Demi-frère par … », suppression confirmée par un appui maintenu, « Ouvrir dans Gramps ».
-  // 0.9.0 (choix de Julien du 18/12/2026) : « Modifier la fiche » met TOUTE la fiche en brouillon — identité, mariages,
+  // 0.9.0 (choix du propriétaire du 18/12/2026) : « Modifier la fiche » met TOUTE la fiche en brouillon — identité, mariages,
   // personnes ajoutées (nouvelles ou déjà dans l'arbre) comme parent, conjoint, enfant, frère ou sœur, liens retirés.
   // Rien n'est écrit avant « Enregistrer » : tout part d'un coup (POST /api/personnes/<h>/fiche), un seul geste au
   // journal, un seul Annuler. Quitter la fiche avec des changements demande confirmation.
@@ -174,7 +174,7 @@
   }
 
   function ajouter(type) {
-    // nom pré-rempli pour un enfant, un frère ou une sœur (choix de Julien), modifiable
+    // nom pré-rempli pour un enfant, un frère ou une sœur (choix du propriétaire), modifiable
     const nom = type === 'enfant' || type === 'frere' ? edition.identite.nom : ''
     edition.ajouts.push({
       id: 'l' + ++compteur, type, mode: 'nouvelle', cible: null, avec: avecParDefaut(type),

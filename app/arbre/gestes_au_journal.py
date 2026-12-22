@@ -72,14 +72,14 @@ def _instant(g: dict) -> datetime | None:
 
 
 def _legers(registre) -> list[dict]:
-    """Les gestes du registre SANS leurs transactions (colonnes légères) : {id, quand, libelle, etat}."""
+    """Les gestes du registre SANS leurs transactions (colonnes légères) : {id, quand, libelle, etat, ajoute}."""
     with registre._connexion() as c:                                  # noqa: SLF001 — même paquet
-        return [dict(r) for r in c.execute("SELECT id, quand, libelle, etat FROM gestes ORDER BY id")]
+        return [dict(r) for r in c.execute("SELECT id, quand, libelle, etat, ajoute FROM gestes ORDER BY id")]
 
 
 def geste_leger(registre, ident: int) -> dict | None:
     with registre._connexion() as c:                                  # noqa: SLF001
-        r = c.execute("SELECT id, quand, libelle, etat FROM gestes WHERE id = ?", (int(ident),)).fetchone()
+        r = c.execute("SELECT id, quand, libelle, etat, ajoute FROM gestes WHERE id = ?", (int(ident),)).fetchone()
     return dict(r) if r else None
 
 
@@ -106,7 +106,8 @@ def ligne(j, g: dict) -> int | None:
         c.execute("INSERT INTO migrations (cle, le) VALUES (?, ?)", (k, j._maintenant().isoformat(timespec="seconds")))  # noqa: SLF001
         return j._inserer(c, QUOI if annulable else "ancien", phrase(g), "ecran", SERVICE,                             # noqa: SLF001
                           {"geste": g["id"], "empreinte": empreinte(g)}, {"geste": g["id"]}, None, annulable,
-                          f"Geste n° {g['id']} du registre des transactions de Racines", _instant(g))
+                          f"Geste n° {g['id']} du registre des transactions de Racines", _instant(g),
+                          maintenir=bool(g.get("ajoute")))
 
 
 def ligne_de(j, numero: int) -> int | None:
@@ -183,12 +184,34 @@ def invalider_orphelines(registre, j) -> int:
         return 0
 
 
+CLE_MAINTENIR = "racines-maintenir-0.12.0"
+
+
+def marquer_a_maintenir(registre, j) -> None:
+    """0.12.0, UNE seule fois (clé dans `migrations`) : les lignes écrites avant cette version n'ont pas la marque « appui
+    maintenu » ; elle est posée sur celles, encore annulables, dont l'annulation efface quelque chose (colonne « ajoute »)."""
+    try:
+        with j._connexion() as c:                                      # noqa: SLF001
+            if c.execute("SELECT 1 FROM migrations WHERE cle = ?", (CLE_MAINTENIR,)).fetchone():
+                return
+        numeros = [(g["id"], empreinte(g)) for g in _legers(registre) if g["ajoute"]]
+        with j._transaction() as c:                                    # noqa: SLF001
+            c.executemany("UPDATE lignes SET maintenir = 1 WHERE quoi = ? AND annulable = 1 AND annulee = 0 "
+                          "AND json_extract(avant, '$.geste') = ? AND json_extract(avant, '$.empreinte') = ?",
+                          [(QUOI, n, e) for n, e in numeros])
+            c.execute("INSERT OR IGNORE INTO migrations (cle, le) VALUES (?, ?)",
+                      (CLE_MAINTENIR, j._maintenant().isoformat(timespec="seconds")))     # noqa: SLF001
+    except Exception as exc:                                           # noqa: BLE001
+        log.warning("lignes du Journal non marquées « appui maintenu » (%s)", maison.message_erreur(exc))
+
+
 def rattraper(registre, j) -> int:
     """Les gestes qui n'ont pas leur ligne (par clé), puis les lignes dont le geste a disparu ou n'est plus annulable."""
     if j is None:
         return 0
     n = reprendre(registre, j)
     invalider_orphelines(registre, j)
+    marquer_a_maintenir(registre, j)
     return n
 
 
@@ -198,6 +221,7 @@ def rattraper(registre, j) -> int:
 
 _SORTES = {
     "nom": "Nom laissé tel quel",
+    "genre": "Genre laissé inconnu",
     "doublon": "Deux fiches gardées séparées",
     "immich": "Visage d'Immich laissé hors de l'arbre",
     "contact": "Contact de carnet laissé hors de l'arbre",
