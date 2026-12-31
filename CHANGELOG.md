@@ -1,5 +1,14 @@
 # Journal des versions — Racines
 
+## 0.13.0 — 31 décembre 2026 (un nom ou un mariage écrits à la demande de carnet)
+- Demande du propriétaire : corriger l'arbre depuis « À traiter » de carnet (3.28.0). carnet n'écrit pas dans Gramps : il le demande à Racines, qui reste seul à écrire l'arbre.
+- `POST /externe/carnet/nom` `{personne, attendu, prenoms, nom}` : écrit le nom d'une personne. Refusé (409, rien d'écrit) si le nom de l'arbre n'est plus celui que carnet a montré (`attendu`, comparé dans le geste), si le prénom ou le nom est vide, ou si la personne a plusieurs noms de famille dans l'arbre.
+- `POST /externe/carnet/mariage` `{a, b, date}` : pose la date de mariage d'un couple qui n'en a pas. Une autre date déjà dans l'arbre n'est jamais remplacée (409).
+- Les deux : jeton dédié `RACINES_CARNET_JETON` (le même que dans l'autre sens ; le jeton commun est refusé ; vide : 404), réponse `{ok, ecrit}`, même demande rejouée sans effet, lecture seule respectée. Aucune variable nouvelle.
+- **Journal** : « Nom de … corrigé (depuis carnet) », « Mariage de … (depuis carnet) », origine « externe », avec **Annuler** comme tout geste.
+- Tests : `tests/test_013.py`.
+- **Jamais essayé sur la vraie installation.**
+
 ## 0.12.0 — 22 décembre 2026 (genre manquant, rattrapage du socle 0.18.1, copie de nuit)
 - **À traiter › Genre manquant** (demande du propriétaire) : une tuile avec le nombre de personnes dont Gramps ne connaît pas le genre. Ouverte, elle liste nom et dates connues ; « Femme » ou « Homme » écrit tout de suite (même geste que la fiche : ligne au Journal, Annuler), et la personne sort de la liste. « Je ne sais pas » la retire de la liste et du nombre sans rien écrire dans Gramps (choix gardé par Racines, annulable au Journal) ; un lien en bas de la liste retrouve les personnes laissées en inconnu pour leur poser un genre plus tard. Le nom ouvre la fiche. Rien n'est deviné d'après le prénom ; « Autre » compte comme un genre posé. Une personne sans prénom ni nom peut aussi recevoir son genre. En lecture seule, le bouton dit pourquoi. Le nombre entre dans le total d'À traiter, le même à l'écran et pour l'Anneau (tuile `genres` de `/api/maison/a-traiter`).
 - **Boutons à bascule** (socle 0.17.9) : choisi = plein, à la couleur de l'appli ; pas choisi = contour. La liste des résultats d'« Ajouter un lien » garde son style.

@@ -27,7 +27,7 @@ from datetime import datetime
 
 from .. import journal as historique
 from .. import maison
-from .transactions import ANNULE, PERIME
+from .transactions import ANNULE, DEPUIS_CARNET, PERIME
 
 log = logging.getLogger("racines.journal")
 
@@ -104,7 +104,8 @@ def ligne(j, g: dict) -> int | None:
         if c.execute("SELECT 1 FROM migrations WHERE cle = ?", (k,)).fetchone():
             return None
         c.execute("INSERT INTO migrations (cle, le) VALUES (?, ?)", (k, j._maintenant().isoformat(timespec="seconds")))  # noqa: SLF001
-        return j._inserer(c, QUOI if annulable else "ancien", phrase(g), "ecran", SERVICE,                             # noqa: SLF001
+        return j._inserer(c, QUOI if annulable else "ancien", phrase(g),                                           # noqa: SLF001
+                          "externe" if str(g["libelle"]).endswith(DEPUIS_CARNET) else "ecran", SERVICE,
                           {"geste": g["id"], "empreinte": empreinte(g)}, {"geste": g["id"]}, None, annulable,
                           f"Geste n° {g['id']} du registre des transactions de Racines", _instant(g),
                           maintenir=bool(g.get("ajoute")))

@@ -18,7 +18,7 @@ from typing import Callable, ClassVar
 
 from ..bascule.gramps import ErreurGramps, ObjetChange, Perime
 from . import dates
-from .transactions import ANNULE, PARTIEL, PERIME, Transactions
+from .transactions import ANNULE, DEPUIS_CARNET, PARTIEL, PERIME, Transactions
 from .modele import Arbre, sans_accents, texte_type
 
 FEMME, HOMME, INCONNU, AUTRE = 0, 1, 2, 3
@@ -1147,6 +1147,55 @@ class Atelier:
                 if len(arbre.parents_de_famille(f)) == 2:
                     o["type"] = "Married"
             ex.maj("families", famille, changer_famille)
+
+    # ---------------------------------------------------------------- demandé par carnet (0.13.0)
+    def nom_depuis_carnet(self, h: str, attendu: str, prenoms: str, nom: str) -> dict:
+        """Le nom choisi dans l'« À traiter » de carnet. `attendu` : le nom de l'arbre que le propriétaire avait sous les yeux,
+        comparé dans le geste (sous le verrou) : s'il a changé, rien n'est écrit. Ni prénom ni nom vide : rien ne s'efface d'ici."""
+        prenoms, nom = " ".join((prenoms or "").split()), " ".join((nom or "").split())
+        if not prenoms or not nom:
+            raise Refus("Il faut un prénom et un nom.")
+
+        def calcul(arbre: Arbre, ex: Execution) -> str:
+            p = arbre.personnes.get(h)
+            if not p:
+                raise Refus("Cette personne n'est plus dans l'arbre.")
+            n = p.get("primary_name") or {}
+            familles = [s.get("surname", "") for s in n.get("surname_list") or [] if s.get("surname")]
+            if (n.get("first_name", ""), familles) == (prenoms, [nom]):
+                return h                                    # déjà écrit : rien à faire
+            if len(n.get("surname_list") or []) > 1:
+                raise Refus("Cette personne a plusieurs noms de famille dans l'arbre : corrige-la dans Racines.")
+            actuel = " ".join(x for x in [n.get("first_name", ""), *familles] if x).strip()
+            if actuel != (attendu or "").strip():
+                raise Refus("Le nom a changé dans l'arbre depuis l'affichage : rien n'a été écrit.")
+            return self._ecrire_identite(arbre, ex, h, {"prenoms": prenoms, "nom": nom})
+        return self.jouer(f"Nom de {prenoms} {nom} corrigé{DEPUIS_CARNET}", h, calcul)
+
+    def mariage_depuis_carnet(self, a: str, b: str, date: str) -> dict:
+        """La date de mariage d'un couple qui n'en a pas dans l'arbre. Remplir, jamais écraser : une autre date déjà là est gardée."""
+        voulue = _date(date, "mariage")
+        if not voulue:
+            raise Refus("Il faut une date de mariage.", "mariage")
+
+        def calcul(arbre: Arbre, ex: Execution) -> str:
+            couples = [f for f in arbre.familles.values()
+                       if a != b and set(arbre.parents_de_famille(f)) == {a, b} and texte_type(f.get("type")) == "Married"]
+            if not couples:
+                raise Refus("Ce couple n'est plus dans l'arbre.")
+            if len(couples) > 1:
+                raise Refus("Ce couple est deux fois dans l'arbre : corrige-le dans Racines.")
+            ev = arbre.evenement_famille(couples[0], "Marriage")
+            actuelle = dates.afficher(ev.get("date")) if ev else ""
+            if actuelle == dates.afficher(voulue):
+                return a                                    # déjà écrite : rien à faire
+            if actuelle:
+                raise Refus(f"L'arbre a déjà une date de mariage pour ce couple ({actuelle}) : rien n'a été écrit.")
+            self._ecrire_couple(arbre, ex, couples[0]["handle"],
+                                {"mariage": {"date": date, "lieu": arbre.nom_lieu(ev.get("place")) if ev else ""}})
+            return a
+        arbre = Arbre.lire(self.g)
+        return self.jouer(f"Mariage de {arbre.nom(a)} et {arbre.nom(b)}{DEPUIS_CARNET}", a, calcul)
 
     # ---------------------------------------------------------------- supprimer
     def supprimer(self, h: str, confirmation: str) -> dict:

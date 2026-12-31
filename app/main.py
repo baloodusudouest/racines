@@ -3,7 +3,8 @@
 Routes : /health (publique), /api/session, /api/connexion, /api/deconnexion,
 /api/personnes (0.9.0 : /api/personnes/{h}/fiche, tout d'un coup), /api/familles, /api/dates, /api/lieux, /api/arbre,
 /api/a-traiter, /api/carnet/*, /api/immich/*, /api/reglages et /api/restaurer (0.6.0),
-/externe/sauvegarde (jeton commun, pour l'Anneau), /api/maison/services et
+/externe/sauvegarde (jeton commun, pour l'Anneau), /externe/carnet/nom et /externe/carnet/mariage (0.13.0, jeton dédié
+RACINES_CARNET_JETON), /api/maison/services et
 /api/maison/services/{id}/verifier (0.10.0, contrat 3 : session ou ANNEAU_CLE, voir maison.monter_services),
 /api/maison/a-traiter (contrat 4),
 0.11.0 (charte 0.17.0, socle 0.17.8) : /api/etat, /api/changelog, /api/journal… (Journal commun : le seul historique ; ses lignes
@@ -239,7 +240,7 @@ async def _ancien_annuler(request: Request, appel):
 
 @app.middleware("http")
 async def garde(request: Request, appel):
-    # /externe/… n'est pas gardé ici : chaque route y vérifie le jeton commun elle-même.
+    # /externe/… n'est pas gardé ici : chaque route y vérifie son jeton elle-même (jeton commun, ou RACINES_CARNET_JETON).
     chemin = request.url.path
     if chemin.startswith("/api/"):
         if chemin not in PUBLIQUES and not ETAT["sessions"].connecte(request.cookies):
@@ -290,7 +291,7 @@ def exiger_ecriture(quoi: str = "") -> None:
 # ================================================================ Journal commun (0.11.0, charte § 11)
 # Un seul historique, `journal.db`, routes du socle (GET /api/journal, POST /api/journal/{id}/annuler…). Une ligne par chose
 # faite, en phrase du quotidien. Origine : « ecran » (un geste de l'écran), « automatique » (la sauvegarde de nuit, la reprise des
-# réglages). Racines n'a aucune porte « externe » qui écrive. Jamais de secret ni de valeur personnelle dans `avant` / `apres`
+# réglages), « externe » (0.13.0 : un nom ou un mariage écrit à la demande de carnet). Jamais de secret ni de valeur personnelle dans `avant` / `apres`
 # (seulement de quoi défaire : numéro de geste et empreinte, clé d'une suggestion, uid et identifiant d'un contact).
 
 def _noter(quoi: str, phrase: str, origine: str = "ecran", service: str | None = None, avant: dict | None = None,
@@ -1095,6 +1096,47 @@ def changer_reglages(corps=Body(...)):
         raise HTTPException(400, f"Valeur refusée : {exc}.") from exc
     _noter_reglages(avant, apres)
     return {"reglages": reglages.vue()}
+
+
+# ================================================================ demandé par carnet (0.13.0)
+# carnet ne touche jamais à Gramps : il demande à Racines, qui écrit, note au Journal et sait annuler. Jeton DÉDIÉ
+# RACINES_CARNET_JETON (déjà partagé par les deux applis) : le jeton commun n'ouvre pas l'écriture de l'arbre.
+
+def _porte_carnet(request: Request) -> None:
+    jeton = os.environ.get("RACINES_CARNET_JETON", "").strip()
+    if not jeton:
+        raise HTTPException(404, "Not Found")                 # jeton vide : porte fermée
+    if not maison.jeton_valide(maison.jeton_propose(request.headers), (jeton,)):
+        raise HTTPException(401, "Jeton de carnet manquant ou invalide.")
+    exiger_ecriture("Gramps")
+
+
+def _poignee_de(arbre: Arbre, ident) -> str:
+    """Identifiant que carnet connaît → poignée Gramps (fiches fusionnées comprises)."""
+    from .arbre import controles
+    h = controles.index_carnet(arbre).get(str(ident or ""))
+    if not h:
+        raise HTTPException(409, "Cette personne n'est plus dans l'arbre.")
+    return h
+
+
+@app.post("/externe/carnet/nom")
+def externe_carnet_nom(request: Request, corps: dict = Body(...)):
+    """{personne, attendu, prenoms, nom} → {ok, ecrit}."""
+    _porte_carnet(request)
+    h = _poignee_de(_arbre(), corps.get("personne"))
+    r = _atelier().nom_depuis_carnet(h, str(corps.get("attendu") or ""), str(corps.get("prenoms") or ""), str(corps.get("nom") or ""))
+    return {"ok": True, "ecrit": r["geste"] is not None}
+
+
+@app.post("/externe/carnet/mariage")
+def externe_carnet_mariage(request: Request, corps: dict = Body(...)):
+    """{a, b, date} → {ok, ecrit}. Seulement pour un couple sans date dans l'arbre."""
+    _porte_carnet(request)
+    arbre = _arbre()
+    r = _atelier().mariage_depuis_carnet(_poignee_de(arbre, corps.get("a")), _poignee_de(arbre, corps.get("b")),
+                                         str(corps.get("date") or ""))
+    return {"ok": True, "ecrit": r["geste"] is not None}
 
 
 # ================================================================ sauvegarde (contrat de sauvegarde 1)

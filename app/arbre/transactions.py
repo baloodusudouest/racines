@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 
 FAIT, ANNULE, PARTIEL, PERIME = "fait", "annulé", "partiel", "périmé"
+DEPUIS_CARNET = " (depuis carnet)"      # 0.13.0 : fin du libellé d'un geste demandé par carnet ; sa ligne a l'origine « externe »
 
 
 def efface(transactions: list[dict]) -> bool:

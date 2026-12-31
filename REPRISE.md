@@ -3,6 +3,13 @@
 Fichier à lire en premier dans une nouvelle session, et à mettre à jour à chaque fin de session, dans le même commit
 que le code. Le coffre « Maison » (note Racines) fait foi ; le dossier est dans `docs/dossier.md`.
 
+## État (31/12/2026) — 0.13.0 : écrire à la demande de carnet
+
+- `/externe/carnet/nom` et `/externe/carnet/mariage` (`main._porte_carnet`, jeton dédié) ; gestes `Atelier.nom_depuis_carnet` et
+  `mariage_depuis_carnet`. Le libellé finit par `transactions.DEPUIS_CARNET` : c'est lui qui donne l'origine « externe » à la ligne
+  du Journal (reprise au démarrage comprise). Remplir ou remplacer ce que le propriétaire a vu, jamais autre chose (`attendu`).
+- Jamais essayé sur la vraie installation.
+
 ## État (22/12/2026) — 0.12.0 : genre manquant, socle 0.18.1, copie de nuit
 
 - **Fait** : tuile « Genre manquant » (`Arbre.sans_genre`, clé `genres` de `_calcul_a_traiter`, `pages/ATraiter.svelte`,
